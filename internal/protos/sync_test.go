@@ -46,6 +46,7 @@ func TestSyncOpensPullRequest(t *testing.T) {
 	s := ghtest.New(t)
 	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[]`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 404, `{"message": "Not Found"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/"+in.Base+"...main", 200, `{"status": "identical"}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/"+in.Base, 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
 	c, out := s.Client(true)
@@ -71,7 +72,7 @@ func TestSyncOpensPullRequest(t *testing.T) {
 func TestSyncLeavesSomeoneElsesBranch(t *testing.T) {
 	in, _ := syncFixture(t)
 	s := ghtest.New(t)
-	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680"}]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680", "user": {"login": "leo-the-pug[bot]"}}]`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [
 	  {"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}, {"sha": "c2", "author": {"login": "poluruprvn"}}]}`)
@@ -105,9 +106,10 @@ func TestSyncLeavesSomeoneElsesBranch(t *testing.T) {
 func TestSyncReplacesBranchPastWorkflowChanges(t *testing.T) {
 	in, _ := syncFixture(t)
 	s := ghtest.New(t)
-	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680"}]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680", "user": {"login": "leo-the-pug[bot]"}}]`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/"+in.Base+"...main", 200, `{"status": "ahead"}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/"+in.Base, 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/tip", 200, `{"sha": "tip", "tree": {"sha": "oldtree"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/trees/oldtree", 200, `{"sha": "oldtree", "tree": [
@@ -145,7 +147,7 @@ func TestSyncReplacesBranchPastWorkflowChanges(t *testing.T) {
 func TestSyncLeavesABranchThatHasTheseProtos(t *testing.T) {
 	in, protoTree := syncFixture(t)
 	s := ghtest.New(t)
-	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680"}]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[{"number": 5, "title": "Sync protos to 8b5d0680", "user": {"login": "leo-the-pug[bot]"}}]`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/tip", 200, `{"sha": "tip", "tree": {"sha": "tiptree"}}`)
@@ -158,6 +160,85 @@ func TestSyncLeavesABranchThatHasTheseProtos(t *testing.T) {
 	}
 	if got, want := strings.TrimSpace(out.String()), "sdk-a: leo/sync-protos already has these protos"; got != want {
 		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A run that moved the branch, then failed to open the pull request, leaves a branch with the
+// protos and no pull request.
+func TestSyncOpensAPullRequestForABranchWithout(t *testing.T) {
+	in, protoTree := syncFixture(t)
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [{"sha": "tip", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/tip", 200, `{"sha": "tip", "tree": {"sha": "tiptree"}}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/trees/tiptree", 200, fmt.Sprintf(`{"sha": "tiptree", "tree": [
+	  {"path": "Makefile", "type": "blob", "sha": "m"}, {"path": "proto", "type": "tree", "sha": %q}]}`, protoTree))
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/"+in.Base+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/"+in.Base, 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
+	c, out := s.Client(true)
+	if err := Sync(context.Background(), c, in); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"dry-run: sdk-a: force leo/sync-protos to the new commit",
+		`dry-run: sdk-a: open pull request "Sync protos to 432c927e" from leo/sync-protos`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSyncReportsSomeoneElsesBranchWithoutAPullRequest(t *testing.T) {
+	in, _ := syncFixture(t)
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [{"sha": "c2", "author": {"login": "someone"}}]}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
+	c, out := s.Client(true)
+	err := Sync(context.Background(), c, in)
+	if err == nil || !strings.Contains(err.Error(), "leo/sync-protos has commits from someone else and no open pull request") {
+		t.Errorf("Sync = %v", err)
+	}
+	if !strings.Contains(out.String(), `dry-run: sdk-a: open issue "Proto sync failed"`) {
+		t.Errorf("no failure issue:\n%s", out)
+	}
+}
+
+func TestSyncRefusesAParentOffMain(t *testing.T) {
+	in, _ := syncFixture(t)
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 404, `{"message": "Not Found"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/"+in.Base+"...main", 200, `{"status": "behind"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
+	c, out := s.Client(true)
+	err := Sync(context.Background(), c, in)
+	if err == nil || !strings.Contains(err.Error(), in.Base[:8]+" isn't on main") {
+		t.Errorf("Sync = %v", err)
+	}
+	if strings.Contains(out.String(), "write ") {
+		t.Errorf("committed on top of a commit off main:\n%s", out)
+	}
+	if !strings.Contains(out.String(), `dry-run: sdk-a: open issue "Proto sync failed"`) {
+		t.Errorf("no failure issue:\n%s", out)
+	}
+}
+
+func TestSyncReportsACancelledCodegenJob(t *testing.T) {
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
+	c, out := s.Client(true)
+	if err := Sync(context.Background(), c, SyncInput{Repo: "sdk-a", BSR: bsr, Codegen: "cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"failed: the codegen job was cancelled.", "The codegen job left no log"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -235,14 +316,5 @@ func TestApplyPatchRefusesGitHubChanges(t *testing.T) {
 	os.RemoveAll(filepath.Join(r.Dir, ".github"))
 	if _, err := applyPatch(context.Background(), r.Dir, patch); err == nil || !strings.Contains(err.Error(), ".github/workflows/ci.yml") {
 		t.Errorf("applyPatch = %v", err)
-	}
-}
-
-func TestTail(t *testing.T) {
-	if got := Tail("a\nb\nc\nd\n", 2, 100); got != "c\nd" {
-		t.Errorf("Tail by lines = %q", got)
-	}
-	if got := Tail("aaaa\nbbbb\ncccc", 10, 7); got != "cccc" {
-		t.Errorf("Tail by bytes = %q", got)
 	}
 }

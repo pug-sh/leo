@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +21,13 @@ type Server struct {
 	t       *testing.T
 	srv     *httptest.Server
 	mu      sync.Mutex
-	rest    map[string]response
+	rest    map[string][]restRoute
 	graphql []graphqlRoute
+}
+
+type restRoute struct {
+	query url.Values
+	response
 }
 
 type response struct {
@@ -36,17 +43,48 @@ type graphqlRoute struct {
 }
 
 func New(t *testing.T) *Server {
-	s := &Server{t: t, rest: map[string]response{}}
+	s := &Server{t: t, rest: map[string][]restRoute{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
 }
 
-// REST answers method and path, without its query string, with status and body.
+// REST answers method and path with status and body. A path without a query answers any query;
+// one with a query answers only requests that have its parameters, ahead of one without.
 func (s *Server) REST(method, path string, status int, body string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.rest[method+" "+path] = response{status, body}
+	path, rawQuery, _ := strings.Cut(path, "?")
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		s.t.Fatalf("REST %s %s?%s: %v", method, path, rawQuery, err)
+	}
+	key := method + " " + path
+	routes := slices.DeleteFunc(s.rest[key], func(r restRoute) bool { return r.query.Encode() == query.Encode() })
+	s.rest[key] = append(routes, restRoute{query, response{status, body}})
+}
+
+func (s *Server) route(r *http.Request) (response, bool) {
+	var best *restRoute
+	routes := s.rest[r.Method+" "+r.URL.Path]
+	for i := range routes {
+		if hasParams(r.URL.Query(), routes[i].query) && (best == nil || len(routes[i].query) > len(best.query)) {
+			best = &routes[i]
+		}
+	}
+	if best == nil {
+		return response{}, false
+	}
+	return best.response, true
+}
+
+func hasParams(got, want url.Values) bool {
+	for k, v := range want {
+		if !slices.Equal(got[k], v) {
+			return false
+		}
+	}
+	return true
 }
 
 // GraphQL answers the first query containing match whose variables include vars with data, the
@@ -82,7 +120,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveGraphQL(w, r)
 		return
 	}
-	resp, ok := s.rest[r.Method+" "+r.URL.Path]
+	resp, ok := s.route(r)
 	if !ok {
 		s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)

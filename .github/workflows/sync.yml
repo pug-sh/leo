@@ -37,6 +37,11 @@ on:
 permissions:
   contents: read
 
+# An explicit bash runs with pipefail, so a failing make isn't hidden by the tee after it.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # SDK installs and builds run third-party code that can read every secret in its job from the
   # runner's memory, and the App key works on every repo. So this job has no secrets and a
@@ -166,8 +171,10 @@ jobs:
             Tools/.build
           key: ${{ steps.swift-cache.outputs.cache-primary-key }}
 
+      # always(), not !cancelled(): a job that hits its time limit is cancelled, and its failure
+      # issue should still show where it stopped. Leo reads the diff only after a successful job.
       - name: Save the diff
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         run: |
           git add -A
           git diff --cached --binary > "$RUNNER_TEMP/codegen/changes.patch"
@@ -175,7 +182,7 @@ jobs:
           tail -n 300 "$RUNNER_TEMP/codegen/codegen.log" > "$RUNNER_TEMP/codegen/tail.log" || true
           mv "$RUNNER_TEMP/codegen/tail.log" "$RUNNER_TEMP/codegen/codegen.log"
 
-      - if: ${{ !cancelled() }}
+      - if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: codegen-${{ inputs.repo }}

@@ -16,6 +16,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 | `leo doctor` | every 15 minutes | Keeps one "Repo hygiene" issue in this repo listing what the public repos lack: the `pug-sdk` topic on an `sdk-` repo, a `dependabot.yml` that updates each ecosystem monthly with its minor and patch updates grouped, the OSV-Scanner workflow, and Dependabot alerts and security updates. It closes the issue once nothing's left. |
 | `leo protos plan` | from pug's buf-ci, daily | Lists the SDKs whose `proto/` differs from `buf.build/pugsh/pug:main`. |
 | `leo protos sync` | per drifted SDK | Pushes the SDK's codegen to `leo/sync-protos` and opens or updates a `Sync protos to <commit>` pull request. |
+| `leo devices` | weekly | Pushes pug's device-name tables, regenerated from Google's list and AppleDB, to `leo/device-names` and opens or updates a `Sync device names` pull request. Closes it once main has the same tables. |
 | `leo setup` | by hand | Creates Inbox if it's missing and adds any missing fields, options and views. |
 
 Every command takes `--dry-run`, which prints each write instead of making it, and the text of every issue and pull request it would open. The token comes from `GH_TOKEN`.
@@ -52,7 +53,7 @@ An SDK takes part when it has the `pug-sdk` topic and its Makefile has:
 
 Each SDK only drifts, and only gets a pull request, when a proto its `--path` list covers changes. Leo compares the protos themselves, not BSR commits, since pug mints a BSR commit on every push. It skips an SDK whose open pull request, its own or another, already has the protos. Once main or another pull request has them, Leo closes its sync pull request and deletes the branch, unless someone else has committed to it.
 
-`sync.yml` runs in two jobs, because SDK installs and builds run third-party code that could read any secret in its job. The codegen job has no secrets and a read-only token: it sets `PROTO_COMMIT`, runs `make sync-protos` and the codegen target, and uploads the diff and the end of its log. The push job runs no SDK tooling. With an App token for that one SDK, it commits the diff through the API, so the commit is signed. If the branch has commits from someone else, it comments on the pull request instead. If main changed `.github/workflows/` since the branch's base, GitHub refuses the force-push, because the App has no Workflows permission. Leo then recreates the branch and links the new pull request from the old one. A failure in either job opens a `Proto sync failed` issue in the SDK, which Leo closes after the next successful sync.
+`sync.yml` runs in two jobs, because SDK installs and builds run third-party code that could read any secret in its job. The codegen job has no secrets and a read-only token: it sets `PROTO_COMMIT`, runs `make sync-protos` and the codegen target, and uploads the diff and the end of its log. The push job runs no SDK tooling. With an App token for that one SDK, it commits the diff through the API, so the commit is signed, and only on top of a commit on the SDK's default branch. If the branch has commits from someone else, it comments on the pull request instead, and with no pull request open it reports the branch as a failure, since only deleting it lets the sync go on. A pull request that someone else opens from the branch stays theirs: Leo still moves the branch, but never edits or closes their pull request. If main changed `.github/workflows/` since the branch's base, GitHub refuses the force-push, because the App has no Workflows permission. Leo then recreates the branch and links the new pull request from the old one, unless someone else opened the old one, which recreating the branch would close: then it reports a failure. A failure in either job, including a codegen job that hits its time limit, opens a `Proto sync failed` issue in the SDK, which Leo closes after the next successful sync.
 
 The codegen job picks a toolchain from the files at the SDK's root, copied from the SDKs' codegen CI jobs. Each also gets buf 1.73.0, except gradle, whose Makefile builds its own.
 
@@ -66,6 +67,16 @@ The codegen job picks a toolchain from the files at the SDK's root, copied from 
 | `bun.lock` | bun | bun, `bun install --frozen-lockfile` | `make protos` or `make codegen` |
 
 A new SDK in one of these languages only needs the `pug-sdk` topic. A new language needs a setup block in `sync.yml` and a rule in `DetectToolchain`. When an SDK changes its codegen toolchain in CI, change `sync.yml` or its `codegen` entry in `leo.yaml` to match.
+
+## Device names
+
+pug names devices from tables it generates: `internal/devicenames/android_gen.go` from Google's list of Play-certified devices, and `internal/devicenames/apple_gen.go` from AppleDB. `devices.yml` refreshes them every Monday in two jobs, as `sync.yml` does for protos. The generate job has no secrets and a read-only token: it runs `make device-names` on pug's main and uploads the diff and the end of its log. The push job runs no pug tooling. With an App token for pug alone, it commits the diff to `leo/device-names` through the API, so the commit is signed, and opens or updates a `Sync device names` pull request.
+
+The pull request's CI runs with pug's secrets, so Leo pushes only data. The diff may only change files named `*_gen.go` in `internal/devicenames/`, each holding nothing but `package devicenames`, one string constant and comments, with no line starting `//go:`, since `go generate` runs such a line even inside a string. Leo commits only on top of a commit on main.
+
+Leo compares tables without their comments, because a branch's Apple table names the AppleDB commit of the run that made it, which moves far more often than the devices do. So a change to comments alone, such as a new AppleDB license notice, waits for the next change to a name. A branch that already has the tables stays as it is while its pull request is open, or after someone closed that pull request at the branch's commit. With neither, as after a run that pushed the branch but couldn't open its pull request, Leo pushes it again and opens one. Once main has them, Leo closes its pull request and deletes the branch, unless someone else has committed to it. If someone has, and the tables differ, Leo comments on the pull request instead of pushing, once for each new set of tables. Someone else's pull request from the branch, and a branch past main's workflow changes, are handled as for protos.
+
+The pull request names the lists' versions from the two lines the generator prints, `Google's list of <Last-Modified date>: <n> models` and `AppleDB at <commit>: <n> identifiers`. When the generate job fails or hits its time limit, or Leo can't push the tables, Leo opens a `Device names sync failed` issue in pug, and closes it after the next good run. The pull request and the issue land on Inbox as Kind PR and Issue, at Normal priority, since a stale table isn't urgent.
 
 ## leo.yaml
 
@@ -83,10 +94,11 @@ Per-repo overrides:
 | `inbox.yml` | every 15 minutes, or by hand | `leo security`, `leo release`, `leo doctor` and `leo inbox`, never two runs at once. Run it by hand with "setup" checked to run `leo setup` first. |
 | `protos.yml` | pug's buf-ci, daily, or by hand | `leo protos plan`, then `sync.yml` for each drifted SDK. A newer run cancels an older one. |
 | `sync.yml` | calls from `protos.yml` | the codegen and push jobs for one SDK |
+| `devices.yml` | weekly, or by hand | the generate and push jobs for pug's device names |
 
 Each workflow gets an installation token from `actions/create-github-app-token` with the `LEO_CLIENT_ID` variable and the `LEO_PRIVATE_KEY` secret. The workflows that hold a token build Leo without the Actions cache, since the codegen job could write to it.
 
-GitHub turns off a public repo's scheduled workflows after 60 days with no activity. pug's buf-ci turns both back on each time it starts `protos.yml`, with this job after its BSR push:
+GitHub turns off a public repo's scheduled workflows after 60 days with no activity. pug's buf-ci turns `inbox.yml`, `protos.yml` and `devices.yml` back on each time it starts `protos.yml`, with this job after its BSR push:
 
 ```yaml
   leo:
@@ -109,6 +121,7 @@ GitHub turns off a public repo's scheduled workflows after 60 days with no activ
         run: |
           gh api --method PUT repos/pug-sh/leo/actions/workflows/inbox.yml/enable
           gh api --method PUT repos/pug-sh/leo/actions/workflows/protos.yml/enable
+          gh api --method PUT repos/pug-sh/leo/actions/workflows/devices.yml/enable
           gh workflow run protos.yml --repo pug-sh/leo
 ```
 
@@ -139,6 +152,6 @@ GH_TOKEN=$(gh auth token) ./leo inbox --dry-run
 
 ## Development
 
-`go test ./...` covers Kind and Priority, picking the release tag, unreleased commits on a fixture git repo, the Makefiles of the current SDKs, grouping alerts by advisory, and the commands themselves, run in dry-run mode against recorded API responses.
+`go test ./...` covers Kind and Priority, picking the release tag, unreleased commits on a fixture git repo, the Makefiles of the current SDKs, grouping alerts by advisory, comparing tables without their comments, and the commands themselves, run in dry-run mode against recorded API responses.
 
-The code is in `cmd/leo` and `internal/`: `gh` for GitHub (REST through go-github, GraphQL through githubv4), and one package for each of `inbox`, `security`, `release` and `protos`.
+The code is in `cmd/leo` and `internal/`: `gh` for GitHub (REST through go-github, GraphQL through githubv4), `syncpr` for the branch, pull request and failure issue that proto and device-name syncs share, and one package for each of `inbox`, `security`, `release`, `doctor`, `protos` and `devices`.

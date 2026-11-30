@@ -16,6 +16,7 @@ import (
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/gh"
 	"github.com/pug-sh/leo/internal/git"
+	"github.com/pug-sh/leo/internal/syncpr"
 )
 
 const (
@@ -198,21 +199,7 @@ func (p *Planner) settle(ctx context.Context, r gh.Repo, leo *gh.PR, comment str
 	if err := CloseFailures(ctx, p.c, r.Name, comment); err != nil {
 		return err
 	}
-	if leo == nil {
-		return nil
-	}
-	others, err := p.c.CommitsByOthers(ctx, r.Name, r.DefaultBranch, gh.SyncBranch)
-	if err != nil {
-		return err
-	}
-	if others {
-		p.c.Logf("%s: #%d has commits from someone else, so I've left it open", r.Name, leo.Number)
-		return nil
-	}
-	if err := p.c.ClosePR(ctx, r.Name, leo.Number, comment); err != nil {
-		return err
-	}
-	return p.c.DeleteBranch(ctx, r.Name, gh.SyncBranch)
+	return syncpr.Branch{Repo: r.Name, Name: gh.SyncBranch, Base: r.DefaultBranch}.Settle(ctx, p.c, leo, comment)
 }
 
 // check compares an SDK's proto/ with the module's protos at bsr, for the SDK's --path list. It
