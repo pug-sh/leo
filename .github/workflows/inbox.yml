@@ -1,6 +1,8 @@
 name: Inbox
 
 on:
+  # GitHub starts scheduled runs only every 5 to 10 hours, so the next job keeps the pace and this
+  # only restarts it after a run that didn't start another.
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -69,3 +71,26 @@ jobs:
         run: '"$RUNNER_TEMP/leo" inbox'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+
+  # Waits out inbox-timer's 14-minute wait timer, which holds no runner, then starts the next run.
+  next:
+    needs: inbox
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: inbox-timer
+      deployment: false
+    permissions:
+      actions: write
+    steps:
+      # GitHub recreates a deleted environment without its wait timer, which would start runs back to back.
+      - run: |
+          finished=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "inbox") | .completed_at')
+          if (( $(date +%s) - $(date -d "$finished" +%s) < 600 )); then
+            echo "::error::inbox-timer held this job under 10 minutes, so the loop stops until the schedule starts a run. Give inbox-timer its 14-minute wait timer."
+            exit 1
+          fi
+          gh workflow run inbox.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

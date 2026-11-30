@@ -127,6 +127,8 @@ GitHub turns off a public repo's scheduled workflows after 60 days with no activ
 
 The REST call succeeds when a workflow is already on, where `gh workflow enable` fails.
 
+GitHub starts scheduled runs only every 5 to 10 hours, whatever the cron says, so each `inbox.yml` run starts the next. Its `next` job waits out the `inbox-timer` environment's 14-minute wait timer, which holds no runner, then dispatches `inbox.yml` on main with the run's own token. The schedule only restarts the loop after a run that didn't start another, such as a cancelled one. GitHub recreates a deleted environment without its timer, so `next` fails instead of dispatching when the timer held it under 10 minutes. Disabling `inbox.yml` stops the loop.
+
 ## One-time setup
 
 1. **Register the App.** In the org's Settings, under Developer settings, then GitHub Apps, choose New.
@@ -138,7 +140,12 @@ The REST call succeeds when a workflow is already on, where `gh workflow enable`
    - Upload [pug.sh's logo](https://pug.sh/logo.svg) as the logo, as a PNG trimmed to the pug with a transparent background, and set the badge background color to white. The App page draws the logo at under half the badge's width, so a photo reads poorly there.
    - Generate a private key, and install the App on pug-sh with All repositories.
 2. **Add credentials.** Create an org variable `LEO_CLIENT_ID` with the App's Client ID and an org secret `LEO_PRIVATE_KEY` with the `.pem` file, and share both with `leo` and `pug`.
-3. **Create the board.** Run the Inbox workflow by hand with "setup" checked. Then make Inbox public in its settings, since GitHub only lets a person change a project's visibility. In Inbox, also turn on the built-in workflows Item reopened and Auto-archive items, with the filter `is:closed updated:<@today-2w`. Set the Board view's columns to Status and its swimlanes to Priority, and group the By repo view by Repository. The API can't set either.
+3. **Create the timer.** Before the Inbox workflow first runs, create the `inbox-timer` environment with a 14-minute wait timer, since a run would create it without one:
+
+   ```sh
+   gh api --method PUT repos/pug-sh/leo/environments/inbox-timer -F wait_timer=14
+   ```
+4. **Create the board.** Run the Inbox workflow by hand with "setup" checked. Then make Inbox public in its settings, since GitHub only lets a person change a project's visibility. In Inbox, also turn on the built-in workflows Item reopened and Auto-archive items, with the filter `is:closed updated:<@today-2w`. Set the Board view's columns to Status and its swimlanes to Priority, and group the By repo view by Repository. The API can't set either.
 
 ## Running locally
 
