@@ -57,6 +57,43 @@ func (c *Client) SubtreeSHA(ctx context.Context, repo, commit, dir string) (stri
 	return "", nil
 }
 
+// Files returns the blob of each file directly in dir at ref, by path. It's empty when dir doesn't
+// exist.
+func (c *Client) Files(ctx context.Context, repo, ref, dir string) (map[string]string, error) {
+	_, entries, _, err := c.rest.Repositories.GetContents(ctx, Org, repo, dir, &github.RepositoryContentGetOptions{Ref: ref})
+	if isStatus(err, 404) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: list %s at %s: %w", repo, dir, Short(ref), err)
+	}
+	files := map[string]string{}
+	for _, e := range entries {
+		if e.GetType() == "file" {
+			files[e.GetPath()] = e.GetSHA()
+		}
+	}
+	return files, nil
+}
+
+func (c *Client) Blob(ctx context.Context, repo, sha string) ([]byte, error) {
+	data, _, err := c.rest.Git.GetBlobRaw(ctx, Org, repo, sha)
+	if err != nil {
+		return nil, fmt.Errorf("%s: read blob %s: %w", repo, Short(sha), err)
+	}
+	return data, nil
+}
+
+// OnBranch reports whether commit is branch's tip or one of its ancestors.
+func (c *Client) OnBranch(ctx context.Context, repo, commit, branch string) (bool, error) {
+	cmp, _, err := c.rest.Repositories.CompareCommits(ctx, Org, repo, commit, branch, &github.ListOptions{PerPage: 1})
+	if err != nil {
+		return false, fmt.Errorf("%s: compare %s...%s: %w", repo, Short(commit), branch, err)
+	}
+	status := cmp.GetStatus()
+	return status == "ahead" || status == "identical", nil
+}
+
 // CommitsByOthers reports whether head has commits that base doesn't and that Leo didn't author.
 func (c *Client) CommitsByOthers(ctx context.Context, repo, base, head string) (bool, error) {
 	cmp, _, err := c.rest.Repositories.CompareCommits(ctx, Org, repo, base, head, &github.ListOptions{PerPage: 250})
@@ -74,7 +111,7 @@ func (c *Client) CommitsByOthers(ctx context.Context, repo, base, head string) (
 // CreateTree writes changes on top of the tree base, blob by blob, and returns the new tree. In
 // a dry run it returns "".
 func (c *Client) CreateTree(ctx context.Context, repo, base string, changes []Change) (string, error) {
-	if !c.write("%s: write %d changed files on top of tree %s", repo, len(changes), short(base)) {
+	if !c.write("%s: write %d changed files on top of tree %s", repo, len(changes), Short(base)) {
 		return "", nil
 	}
 	var entries []*github.TreeEntry
@@ -102,7 +139,7 @@ func (c *Client) CreateTree(ctx context.Context, repo, base string, changes []Ch
 // CreateCommit commits tree on top of parent. Leo signs it, since the API makes it.
 func (c *Client) CreateCommit(ctx context.Context, repo, message, tree, parent string) (string, error) {
 	subject, _, _ := strings.Cut(message, "\n")
-	if !c.write("%s: commit %q on top of %s", repo, subject, short(parent)) {
+	if !c.write("%s: commit %q on top of %s", repo, subject, Short(parent)) {
 		return "", nil
 	}
 	commit, _, err := c.rest.Git.CreateCommit(ctx, Org, repo, github.Commit{
@@ -164,10 +201,10 @@ func commitLabel(sha string) string {
 	if sha == "" {
 		return "the new commit"
 	}
-	return short(sha)
+	return Short(sha)
 }
 
-func short(sha string) string {
+func Short(sha string) string {
 	if len(sha) > 8 {
 		return sha[:8]
 	}

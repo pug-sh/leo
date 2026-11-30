@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pug-sh/leo/internal/config"
+	"github.com/pug-sh/leo/internal/devices"
 	"github.com/pug-sh/leo/internal/doctor"
 	"github.com/pug-sh/leo/internal/gh"
 	"github.com/pug-sh/leo/internal/inbox"
@@ -31,6 +32,7 @@ commands:
   doctor        keep an issue listing the repos' hygiene gaps
   protos plan   list the SDKs whose proto/ differs from pug's protos
   protos sync   push one SDK's codegen diff as a pull request
+  devices       push pug's regenerated device-name tables as a pull request
 
 Every command takes --dry-run, which prints each write instead of making it.
 The token comes from GH_TOKEN. Run leo <command> -h for a command's flags.`
@@ -160,6 +162,25 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		in.RunURL = runURL()
 		return protos.Sync(ctx, c, in)
+
+	case "devices":
+		var in devices.Input
+		fs.StringVar(&in.Branch, "branch", "main", "pug's default branch")
+		fs.StringVar(&in.Base, "base", "", "the commit of the branch the generate job ran on")
+		fs.StringVar(&in.Dir, "dir", "", "a checkout of the base commit")
+		fs.StringVar(&in.Patch, "patch", "", "the generate job's diff")
+		fs.StringVar(&in.Log, "log", "", "the end of the generate job's log")
+		fs.StringVar(&in.Generate, "generate", "", "the generate job's result: success, failure, cancelled or skipped")
+		c, err := parse()
+		if err != nil {
+			return err
+		}
+		// A missing --base comes from the generate job, so Run reports it in an issue.
+		if in.Generate == "" || (in.Generate == "success" && (in.Dir == "" || in.Patch == "")) {
+			return errors.New("leo devices needs --generate, and after a successful generate job --dir and --patch")
+		}
+		in.RunURL = runURL()
+		return devices.Run(ctx, c, in)
 	}
 	return errUsage
 }

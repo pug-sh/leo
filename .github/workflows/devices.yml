@@ -1,0 +1,121 @@
+name: Devices
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run waits for the one in progress rather than overlapping it.
+concurrency:
+  group: devices
+  cancel-in-progress: false
+
+# An explicit bash runs with pipefail, so a failing make isn't hidden by the tee after it.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # make device-names runs pug's generator on lists downloaded from Google and AppleDB. As in
+  # sync.yml, this job has no secrets and a read-only token, and the push job below runs no pug
+  # tooling.
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: pug-sh/pug
+          persist-credentials: false
+
+      - id: base
+        run: |
+          mkdir -p "$RUNNER_TEMP/devices"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # pug's go.mod: this job's checkout is pug, and the generator is in pug's module.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Generate the tables
+        run: make device-names 2>&1 | tee -a "$RUNNER_TEMP/devices/generate.log"
+
+      # always(), not !cancelled(): a job that hits its time limit is cancelled, and its failure
+      # issue should still show where it stopped. Leo reads the diff only after a successful job.
+      - name: Save the diff
+        if: ${{ always() }}
+        run: |
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/devices/changes.patch"
+          git diff --cached --stat
+          tail -n 300 "$RUNNER_TEMP/devices/generate.log" > "$RUNNER_TEMP/devices/tail.log" || true
+          mv "$RUNNER_TEMP/devices/tail.log" "$RUNNER_TEMP/devices/generate.log"
+
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: devices
+          path: ${{ runner.temp }}/devices/
+          retention-days: 7
+
+  # Turns the diff into a pull request with an App token for pug alone. It runs no pug tooling, and
+  # treats the generate job's artifact and outputs as untrusted data.
+  push:
+    needs: generate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # No cache: sync.yml's codegen job runs third-party code that can write to this repo's cache.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - run: go build -o "$RUNNER_TEMP/leo" ./cmd/leo
+
+      - if: needs.generate.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          repository: pug-sh/pug
+          ref: ${{ needs.generate.outputs.base }}
+          path: pug
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: devices
+          path: ${{ runner.temp }}/devices
+
+      - uses: actions/create-github-app-token@v3
+        id: token
+        with:
+          client-id: ${{ vars.LEO_CLIENT_ID }}
+          private-key: ${{ secrets.LEO_PRIVATE_KEY }}
+          owner: pug-sh
+          repositories: pug
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Push the tables
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BASE: ${{ needs.generate.outputs.base }}
+          GENERATE: ${{ needs.generate.result }}
+        run: >-
+          "$RUNNER_TEMP/leo" devices --base "$BASE" --dir pug
+          --patch "$RUNNER_TEMP/devices/changes.patch" --log "$RUNNER_TEMP/devices/generate.log"
+          --generate "$GENERATE"
