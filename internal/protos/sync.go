@@ -100,7 +100,8 @@ func push(ctx context.Context, c *gh.Client, in SyncInput) error {
 			if err != nil {
 				return err
 			}
-			if args, _ := gh.ParseMarker(closedBody(closed), gh.MarkerProtos); closed != nil && !merged && len(args) > 0 && args[0] == in.BSR.Commit {
+			// Replacing the branch closes its pull request too, at the old tip.
+			if args, _ := gh.ParseMarker(closedBody(closed), gh.MarkerProtos); closed != nil && !merged && closed.HeadSHA == tip && len(args) > 0 && args[0] == in.BSR.Commit {
 				c.Logf("%s: someone closed #%d, the sync to %s, so I've left it closed", in.Repo, closed.Number, in.BSR.Short())
 				return nil
 			}

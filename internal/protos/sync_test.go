@@ -191,6 +191,49 @@ func TestSyncOpensAPullRequestForABranchWithout(t *testing.T) {
 	}
 }
 
+// A run that replaced the branch past workflow changes, then failed to open the pull request,
+// leaves a closed one for this pug commit at an older head. Only a close at the tip is someone's.
+// The branch's protos differ in the first case, so the close is what keeps Leo from pushing.
+func TestSyncRespectsAClosedPullRequestOnlyAtTheTip(t *testing.T) {
+	for _, tc := range []struct {
+		name, head string
+		same, push bool
+		want       string
+	}{
+		{"closed at the tip", "tip", false, false, "sdk-a: someone closed #5, the sync to 432c927e, so I've left it closed"},
+		{"replaced at an older head", "old", true, true, `dry-run: sdk-a: open pull request "Sync protos to 432c927e" from leo/sync-protos`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, protoTree := syncFixture(t)
+			if !tc.same {
+				protoTree = "otherprotos"
+			}
+			s := ghtest.New(t)
+			s.REST("GET", "/repos/pug-sh/sdk-a/pulls", 200, `[]`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/pulls?state=closed", 200, fmt.Sprintf(`[{"number": 5, "state": "closed",
+			  "body": "<!-- leo:protos %s -->", "head": {"sha": %q}, "user": {"login": "leo-the-pug[bot]"}}]`, in.BSR.Commit, tc.head))
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync-protos", 200, `{"object": {"sha": "tip"}}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/compare/main...leo/sync-protos", 200, `{"commits": [{"sha": "tip", "author": {"login": "leo-the-pug[bot]"}}]}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/tip", 200, `{"sha": "tip", "tree": {"sha": "tiptree"}}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/trees/tiptree", 200, fmt.Sprintf(`{"sha": "tiptree", "tree": [
+			  {"path": "Makefile", "type": "blob", "sha": "m"}, {"path": "proto", "type": "tree", "sha": %q}]}`, protoTree))
+			s.REST("GET", "/repos/pug-sh/sdk-a/compare/"+in.Base+"...main", 200, `{"status": "identical"}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/"+in.Base, 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
+			c, out := s.Client(true)
+			if err := Sync(context.Background(), c, in); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(out.String(), tc.want) {
+				t.Errorf("output lacks %q:\n%s", tc.want, out)
+			}
+			if got := strings.Contains(out.String(), "dry-run:"); got != tc.push {
+				t.Errorf("wrote = %t, want %t:\n%s", got, tc.push, out)
+			}
+		})
+	}
+}
+
 func TestSyncReportsSomeoneElsesBranchWithoutAPullRequest(t *testing.T) {
 	in, _ := syncFixture(t)
 	s := ghtest.New(t)
