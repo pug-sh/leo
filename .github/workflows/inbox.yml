@@ -85,12 +85,22 @@ jobs:
       actions: write
     steps:
       # GitHub recreates a deleted environment without its wait timer, which would start runs back to back.
+      # A 5xx from either call would stop the loop for hours, until the schedule fires. A dispatch that
+      # went through despite its error leaves a second run pending, and the concurrency group cancels
+      # the older of the two.
       - run: |
-          finished=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "inbox") | .completed_at')
+          retry() {
+            for wait in 10 30 60; do
+              "$@" && return
+              sleep "$wait"
+            done
+            "$@"
+          }
+          finished=$(retry gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "inbox") | .completed_at')
           if (( $(date +%s) - $(date -d "$finished" +%s) < 600 )); then
             echo "::error::inbox-timer held this job under 10 minutes, so the loop stops until the schedule starts a run. Give inbox-timer its 14-minute wait timer."
             exit 1
           fi
-          gh workflow run inbox.yml --repo "$GITHUB_REPOSITORY"
+          retry gh workflow run inbox.yml --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

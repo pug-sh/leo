@@ -127,7 +127,7 @@ GitHub turns off a public repo's scheduled workflows after 60 days with no activ
 
 The REST call succeeds when a workflow is already on, where `gh workflow enable` fails.
 
-GitHub starts scheduled runs only every 5 to 10 hours, whatever the cron says, so each `inbox.yml` run starts the next. Its `next` job waits out the `inbox-timer` environment's 14-minute wait timer, which holds no runner, then dispatches `inbox.yml` on main with the run's own token. The schedule only restarts the loop after a run that didn't start another, such as a cancelled one. GitHub recreates a deleted environment without its timer, so `next` fails instead of dispatching when the timer held it under 10 minutes. Disabling `inbox.yml` stops the loop.
+GitHub starts scheduled runs only every 5 to 10 hours, whatever the cron says, so each `inbox.yml` run starts the next. Its `next` job waits out the `inbox-timer` environment's 14-minute wait timer, which holds no runner, then dispatches `inbox.yml` on main with the run's own token, retrying each API call so that a GitHub server error doesn't stop the loop. The schedule only restarts the loop after a run that didn't start another, such as a cancelled one. GitHub recreates a deleted environment without its timer, so `next` fails instead of dispatching when the timer held it under 10 minutes. Disabling `inbox.yml` stops the loop.
 
 ## One-time setup
 
