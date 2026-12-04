@@ -84,7 +84,7 @@ Per-repo overrides:
 
 - `unshipped`: paths whose changes don't reach users, for `leo release`. `.github/` never ships, and neither do lockfiles in `pug-sdk` repos.
 - `codegen`: the `bun`, `node` and `protoc` versions for an SDK's codegen job, where its CI differs from `sync.yml`'s defaults.
-- `skip_protos`: leaves an SDK out of proto syncs, for while a branch of its own carries one.
+- `skip_protos`: leaves an SDK out of proto syncs, for while a branch of its own carries one, or for an SDK whose pin follows another SDK's rather than pug's main, as sdk-react-native's follows the native SDKs it bundles.
 
 ## Workflows
 
