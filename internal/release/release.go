@@ -61,6 +61,8 @@ type State struct {
 	Unreleased []Commit
 	// Tip is the time of the branch's last commit.
 	Tip time.Time
+	// Install is the repo's install line from leo.yaml, for the draft release notes.
+	Install string
 }
 
 func (r *Releaser) runRepo(ctx context.Context, repo gh.Repo) error {
@@ -102,7 +104,7 @@ func remoteTags(ctx context.Context, url string) ([]string, error) {
 }
 
 func (r *Releaser) state(ctx context.Context, dir string, repo gh.Repo) (State, error) {
-	st := State{Repo: repo.Name, Branch: repo.DefaultBranch}
+	st := State{Repo: repo.Name, Branch: repo.DefaultBranch, Install: r.cfg.Repo(repo.Name).Install}
 	branch := "refs/heads/" + repo.DefaultBranch
 	tip, err := git.Run(ctx, dir, "log", "-1", "--format=%ct", branch)
 	if err != nil {
@@ -242,9 +244,9 @@ func Body(st State) string {
 	var prs, direct []string
 	for _, c := range st.Unreleased {
 		if c.PR != 0 {
-			prs = append(prs, fmt.Sprintf("- #%d %s", c.PR, c.Title))
+			prs = append(prs, fmt.Sprintf("- #%d %s", c.PR, gh.Unmarked(c.Title)))
 		} else {
-			direct = append(direct, fmt.Sprintf("- %s %s", c.SHA[:7], c.Title))
+			direct = append(direct, fmt.Sprintf("- %s %s", c.SHA[:7], gh.Unmarked(c.Title)))
 		}
 	}
 	remaining := maxListed
@@ -264,6 +266,9 @@ func Body(st State) string {
 	}
 	section("Merged pull requests", prs)
 	section("Direct commits", direct)
+	if draft := draftBlock(st); draft != "" {
+		b.WriteString("\n" + draft)
+	}
 	fmt.Fprintf(&b, "\nI'll keep this current as %s moves, and close it once a release covers %s.\n\n", st.Branch, st.Branch)
 	b.WriteString(gh.Marker(gh.MarkerRelease))
 	return b.String()

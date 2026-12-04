@@ -14,6 +14,7 @@ import (
 
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/devices"
+	"github.com/pug-sh/leo/internal/docs"
 	"github.com/pug-sh/leo/internal/doctor"
 	"github.com/pug-sh/leo/internal/gh"
 	"github.com/pug-sh/leo/internal/inbox"
@@ -28,7 +29,8 @@ commands:
   setup         create Inbox if it's missing, and add any missing fields, options and views
   inbox         put open issues and pull requests on Inbox and fill their fields
   security      open an issue for each advisory whose alerts no pull request covers
-  release       keep a reminder of each repo's unreleased changes
+  release       keep a reminder of each repo's unreleased changes, with draft release notes
+  docs          bump the SDK versions pug-sh/docs names to their latest releases, as a pull request
   doctor        keep an issue listing the repos' hygiene gaps
   protos plan   list the SDKs whose proto/ differs from pug's protos
   protos sync   push one SDK's codegen diff as a pull request
@@ -116,6 +118,18 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return release.New(c, cfg, time.Now()).Run(ctx)
+
+	case "docs":
+		path := configPath()
+		c, err := parse()
+		if err != nil {
+			return err
+		}
+		cfg, err := config.Load(*path)
+		if err != nil {
+			return err
+		}
+		return docs.Run(ctx, c, cfg, runURL())
 
 	case "doctor":
 		c, err := parse()

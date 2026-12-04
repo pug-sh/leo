@@ -2,6 +2,7 @@ package gh
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 
@@ -40,4 +41,32 @@ func (c *Client) Repos(ctx context.Context) ([]Repo, error) {
 	}
 	sort.Slice(repos, func(i, j int) bool { return repos[i].Name < repos[j].Name })
 	return repos, nil
+}
+
+// DefaultBranch returns repo's default branch. It works for a private repo too.
+func (c *Client) DefaultBranch(ctx context.Context, repo string) (string, error) {
+	r, _, err := c.rest.Repositories.Get(ctx, Org, repo)
+	if err != nil {
+		return "", fmt.Errorf("%s: read repo: %w", repo, err)
+	}
+	return r.GetDefaultBranch(), nil
+}
+
+// Release is a published release.
+type Release struct {
+	Tag string
+	URL string
+}
+
+// LatestRelease returns repo's latest published release, which GitHub picks among those that
+// aren't drafts or prereleases, and false if it has none.
+func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, bool, error) {
+	r, _, err := c.rest.Repositories.GetLatestRelease(ctx, Org, repo)
+	if isStatus(err, 404) {
+		return Release{}, false, nil
+	}
+	if err != nil {
+		return Release{}, false, fmt.Errorf("%s: read latest release: %w", repo, err)
+	}
+	return Release{Tag: r.GetTagName(), URL: r.GetHTMLURL()}, true, nil
 }
