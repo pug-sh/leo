@@ -210,3 +210,27 @@ func Short(sha string) string {
 	}
 	return sha
 }
+
+// FileAt returns the content of the file at path in ref, and false if there's none.
+func (c *Client) FileAt(ctx context.Context, repo, ref, path string) ([]byte, bool, error) {
+	file, _, _, err := c.rest.Repositories.GetContents(ctx, Org, repo, path, &github.RepositoryContentGetOptions{Ref: ref})
+	if isStatus(err, 404) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: read %s at %s: %w", repo, path, Short(ref), err)
+	}
+	if file == nil {
+		return nil, false, fmt.Errorf("%s: %s at %s is a directory", repo, path, Short(ref))
+	}
+	// The contents API leaves out a file over 1 MB, so its blob is read instead.
+	if file.GetEncoding() == "none" {
+		data, err := c.Blob(ctx, repo, file.GetSHA())
+		return data, err == nil, err
+	}
+	content, err := file.GetContent()
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: decode %s at %s: %w", repo, path, Short(ref), err)
+	}
+	return []byte(content), true, nil
+}

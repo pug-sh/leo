@@ -3,8 +3,12 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -23,7 +27,22 @@ type Repo struct {
 	// SkipProtos leaves the SDK out of proto syncs, for while a branch of its own carries one, or
 	// for an SDK whose pin follows another SDK's rather than pug's main.
 	SkipProtos bool `yaml:"skip_protos"`
+	// Install is how to install a release, with {version} where its version goes, for the
+	// Install line of the draft release notes in leo release's reminder.
+	Install string `yaml:"install"`
+	// Docs lists the places in pug-sh/docs that name the repo's latest release, for leo docs.
+	Docs []DocsPin `yaml:"docs"`
 }
+
+// DocsPin is text in a file of pug-sh/docs that names a release: Pin, with {version} where the
+// version goes.
+type DocsPin struct {
+	File string `yaml:"file"`
+	Pin  string `yaml:"pin"`
+}
+
+// Placeholder marks where a version goes in an Install line or a DocsPin.
+const Placeholder = "{version}"
 
 type Codegen struct {
 	Bun    string `yaml:"bun"`
@@ -46,7 +65,26 @@ func Parse(data []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("leo.yaml: %w", err)
 	}
+	if err := cfg.check(); err != nil {
+		return nil, fmt.Errorf("leo.yaml: %w", err)
+	}
 	return &cfg, nil
+}
+
+func (c *Config) check() error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(c.Repos)) {
+		r := c.Repos[name]
+		if r.Install != "" && strings.Count(r.Install, Placeholder) != 1 {
+			errs = append(errs, fmt.Errorf("%s: install needs %s once", name, Placeholder))
+		}
+		for _, d := range r.Docs {
+			if d.File == "" || strings.Count(d.Pin, Placeholder) != 1 {
+				errs = append(errs, fmt.Errorf("%s: each docs entry needs a file, and a pin with %s once", name, Placeholder))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (c *Config) Repo(name string) Repo {

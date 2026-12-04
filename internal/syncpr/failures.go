@@ -100,24 +100,9 @@ func logDetails(log string) string {
 	if log == "" {
 		return ""
 	}
-	// Leo trusts any marker in what it wrote, so a zero-width space breaks each comment opener.
-	log = strings.ReplaceAll(log, "<!--", "<\u200b!--")
-	fence := codeFence(log)
+	log = gh.Unmarked(log)
+	fence := gh.CodeFence(log)
 	return fmt.Sprintf("<details>\n<summary>End of the log</summary>\n\n%stext\n%s\n%s\n\n</details>\n\n", fence, strings.TrimRight(log, "\n"), fence)
-}
-
-// codeFence is longer than any run of backticks in text, so text can't close it.
-func codeFence(text string) string {
-	longest, run := 0, 0
-	for _, r := range text {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	return strings.Repeat("`", max(3, longest+1))
 }
 
 // tail keeps the last lines of a log, and at most maxBytes of them, to stay inside GitHub's

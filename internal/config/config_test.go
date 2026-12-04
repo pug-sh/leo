@@ -26,3 +26,16 @@ func TestParseRejectsUnknownKeys(t *testing.T) {
 		t.Error("a misspelled key parsed")
 	}
 }
+
+func TestParseChecksPlaceholders(t *testing.T) {
+	for _, yaml := range []string{
+		"repos:\n  sdk-node:\n    install: npm install @pug-sh/node\n",
+		"repos:\n  sdk-node:\n    install: npm install @pug-sh/node@{version}{version}\n",
+		"repos:\n  sdk-node:\n    docs:\n      - file: a.mdx\n        pin: node\n",
+		"repos:\n  sdk-node:\n    docs:\n      - pin: node@{version}\n",
+	} {
+		if _, err := Parse([]byte(yaml)); err == nil {
+			t.Errorf("parsed %q", yaml)
+		}
+	}
+}

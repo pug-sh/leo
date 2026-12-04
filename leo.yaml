@@ -10,27 +10,80 @@
 #
 # skip_protos: leaves the SDK out of proto syncs, for while a branch of its own carries one, or for
 # an SDK whose pin follows another SDK's rather than pug's main.
+#
+# install: how to install a release, for the Install line of leo release's draft release notes.
+#
+# docs: the text in pug-sh/docs that names the SDK's latest release, for leo docs: a file, and a pin
+# that is the text around the version. {version} marks where the version goes in both.
 repos:
   sdk-android:
+    install: implementation("sh.pug:android:{version}")
+    docs:
+      - file: src/content/docs/sdks/android.mdx
+        pin: implementation("sh.pug:android:{version}")
+      - file: src/content/docs/sdks/android.mdx
+        pin: implementation 'sh.pug:android:{version}'
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Android SDK version | `{version}` |"
     unshipped:
       # The build's Gradle, not part of the AAR.
       - gradle/wrapper/
   sdk-browser:
+    install: npm install @pug-sh/browser@{version}
+    docs:
+      - file: src/content/docs/sdks/web.mdx
+        pin: https://cdn.pugs.dev/v{version}/pug.min.js
+      - file: src/content/docs/sdks/web.mdx
+        pin: (`/v{version}/`)
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Web SDK version | `{version}` |"
     codegen:
       # As sdk-browser's build job.
       bun: 1.4.4
       node: "24"
+  sdk-crawlers:
+    install: npm install @pug-sh/crawlers@{version}
   sdk-flutter:
+    install: "flutter pub add pug_flutter:^{version}"
+    docs:
+      - file: src/content/docs/sdks/flutter.mdx
+        pin: "pug_flutter: ^{version}"
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Flutter SDK version | `{version}` |"
     codegen:
       # The newest protoc whose descriptor.proto lacks FeatureSet.ProtoLimitsFeature, which 36.0
       # added: a newer one regenerates lib/src/gen/google/protobuf/descriptor.pbenum.dart with an
       # enum the committed file doesn't have.
       protoc: "35.1"
+  sdk-go:
+    install: go get github.com/pug-sh/sdk-go@v{version}
+    docs:
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Go SDK version | `{version}` |"
+  sdk-ios:
+    install: '.package(url: "https://github.com/pug-sh/sdk-ios.git", from: "{version}")'
+    docs:
+      - file: src/content/docs/sdks/ios.mdx
+        pin: '.package(url: "https://github.com/pug-sh/sdk-ios.git", from: "{version}")'
+      - file: src/components/ui/prompt/prompts.ts
+        pin: https://github.com/pug-sh/sdk-ios, from {version},
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| iOS SDK version | `{version}` |"
+  sdk-node:
+    install: npm install @pug-sh/node@{version}
+    docs:
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Node SDK version | `{version}` |"
   sdk-react-native:
+    install: npm install @pug-sh/react-native@{version}
     # Its protos stay at the pin of the sdk-android and sdk-ios releases it bundles, so the typed
     # events match what those know: its Makefile says to bump it only to their pin.
     skip_protos: true
   sdk-ruby:
+    install: gem install pug-sh -v {version}
+    docs:
+      - file: src/content/docs/reference/auto-properties.mdx
+        pin: "| Ruby SDK version | `{version}` |"
     unshipped:
       # Development gems only: the gem's dependencies are in pug-sh.gemspec.
       - Gemfile
