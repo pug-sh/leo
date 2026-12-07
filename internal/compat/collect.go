@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/gh"
@@ -32,6 +35,45 @@ type Collector struct {
 
 func New(c *gh.Client, cfg *config.Config, ep Endpoints) *Collector {
 	return &Collector{gh: c, cfg: cfg, src: newSources(ep)}
+}
+
+// packageName is a proto package as protocol.json names it, such as sdk.events.v1.
+var packageName = regexp.MustCompile(`^(sdk|shared)\.[a-z]+\.v[0-9]+$`)
+
+// Collect reads the data again on top of prev, the data as the docs have it: pug's releases,
+// then the SDKs' (whose first servers depend on pug's), then each SDK's before_protocol from
+// leo.yaml.
+func (c *Collector) Collect(ctx context.Context, prev *Data) (*Data, error) {
+	before, err := c.beforeProtocol()
+	if err != nil {
+		return nil, err
+	}
+	c.builtFroms = nil // its answers hold for one list of servers
+	servers, err := c.servers(ctx, prev.Servers)
+	if err != nil {
+		return nil, err
+	}
+	sdks, err := c.sdks(ctx, prev.SDKs, servers)
+	if err != nil {
+		return nil, err
+	}
+	return &Data{Format: Format, BeforeProtocol: before, SDKs: sdks, Servers: servers}, nil
+}
+
+func (c *Collector) beforeProtocol() (map[string][]string, error) {
+	before := map[string][]string{}
+	for _, repo := range slices.Sorted(maps.Keys(c.cfg.Repos)) {
+		packages := c.cfg.Repos[repo].BeforeProtocol
+		for _, p := range packages {
+			if !packageName.MatchString(p) {
+				return nil, fmt.Errorf("leo.yaml: %s: before_protocol lists %q, which isn't a package like sdk.events.v1", repo, p)
+			}
+		}
+		if len(packages) > 0 {
+			before[repo] = slices.Clone(packages)
+		}
+	}
+	return before, nil
 }
 
 // protocol returns the protocol.json at the root of repo at ref, compacted, or nil if there's
