@@ -39,3 +39,76 @@ func TestParseChecksPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCompatibility(t *testing.T) {
+	cfg, err := Parse([]byte(`compatibility:
+  file: src/data/compatibility.json
+repos:
+  sdk-browser:
+    registry: npm:@pug-sh/browser
+    before_protocol: [sdk.events.v1]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Compatibility == nil || cfg.Compatibility.File != "src/data/compatibility.json" {
+		t.Errorf("compatibility = %+v, want file src/data/compatibility.json", cfg.Compatibility)
+	}
+	r := cfg.Repo("sdk-browser")
+	if r.Registry != "npm:@pug-sh/browser" || !slices.Equal(r.BeforeProtocol, []string{"sdk.events.v1"}) {
+		t.Errorf("sdk-browser registry %q, before_protocol %v", r.Registry, r.BeforeProtocol)
+	}
+
+	// Without the block, leo docs collects no compatibility data.
+	cfg, err = Parse([]byte("repos:\n  sdk-go:\n    registry: tags\n"))
+	if err != nil || cfg.Compatibility != nil {
+		t.Errorf("a config without compatibility = %+v, %v; want nil", cfg.Compatibility, err)
+	}
+}
+
+func TestParseRejectsUnknownCompatibilityKey(t *testing.T) {
+	if _, err := Parse([]byte("compatibility:\n  path: x\n")); err == nil {
+		t.Error("a misspelled compatibility key parsed")
+	}
+}
+
+func TestParseChecksCompatibilityFile(t *testing.T) {
+	if _, err := Parse([]byte("compatibility: {}\n")); err == nil {
+		t.Error("a compatibility block without a file parsed")
+	}
+}
+
+func TestRepoConfigHasCompatibility(t *testing.T) {
+	cfg, err := Load("../../leo.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Compatibility == nil || cfg.Compatibility.File != "src/data/compatibility.json" {
+		t.Errorf("compatibility = %+v, want file src/data/compatibility.json", cfg.Compatibility)
+	}
+	sending := []string{"sdk.events.v1", "sdk.profiles.v1"}
+	reads := []string{"sdk.events.v1", "sdk.profiles.v1", "shared.activity.v1", "shared.insights.v1", "shared.profiles.v1"}
+	for _, tt := range []struct {
+		repo           string
+		registry       string
+		beforeProtocol []string
+	}{
+		{"sdk-android", "maven:sh.pug:android", sending},
+		{"sdk-browser", "npm:@pug-sh/browser", sending},
+		{"sdk-crawlers", "npm:@pug-sh/crawlers", []string{"sdk.events.v1"}},
+		{"sdk-flutter", "pub:pug_flutter", sending},
+		{"sdk-go", "tags", reads},
+		{"sdk-ios", "tags", sending},
+		{"sdk-node", "npm:@pug-sh/node", reads},
+		{"sdk-react-native", "npm:@pug-sh/react-native", sending},
+		{"sdk-ruby", "gem:pug-sh", reads},
+	} {
+		r := cfg.Repo(tt.repo)
+		if r.Registry != tt.registry {
+			t.Errorf("%s registry = %q, want %q", tt.repo, r.Registry, tt.registry)
+		}
+		if !slices.Equal(r.BeforeProtocol, tt.beforeProtocol) {
+			t.Errorf("%s before_protocol = %v, want %v", tt.repo, r.BeforeProtocol, tt.beforeProtocol)
+		}
+	}
+}

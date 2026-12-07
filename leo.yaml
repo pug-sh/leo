@@ -15,9 +15,24 @@
 #
 # docs: the text in pug-sh/docs that names the SDK's latest release, for leo docs: a file, and a pin
 # that is the text around the version. {version} marks where the version goes in both.
+#
+# registry: where people install the SDK's releases, for the compatibility data leo docs keeps:
+# npm:<package>, maven:<group>:<artifact>, pub:<package> or gem:<gem>, or tags when the git tag is
+# the release.
+#
+# before_protocol: the packages the SDK's releases from before its protocol.json call, for the same
+# data. Only always-on packages a server serves belong here. The list is frozen, because a release
+# that calls a package the SDK never called before must carry protocol.json.
+#
+# compatibility, beside repos: the file in pug-sh/docs where leo docs keeps the SDK compatibility
+# data. Without it, leo docs collects none.
+compatibility:
+  file: src/data/compatibility.json
 repos:
   sdk-android:
     install: implementation("sh.pug:android:{version}")
+    registry: maven:sh.pug:android
+    before_protocol: [sdk.events.v1, sdk.profiles.v1]
     docs:
       - file: src/content/docs/sdks/android.mdx
         pin: implementation("sh.pug:android:{version}")
@@ -30,6 +45,8 @@ repos:
       - gradle/wrapper/
   sdk-browser:
     install: npm install @pug-sh/browser@{version}
+    registry: npm:@pug-sh/browser
+    before_protocol: [sdk.events.v1, sdk.profiles.v1]
     docs:
       - file: src/content/docs/sdks/web.mdx
         pin: https://cdn.pugs.dev/v{version}/pug.min.js
@@ -43,8 +60,13 @@ repos:
       node: "24"
   sdk-crawlers:
     install: npm install @pug-sh/crawlers@{version}
+    registry: npm:@pug-sh/crawlers
+    before_protocol: [sdk.events.v1]
   sdk-flutter:
     install: "flutter pub add pug_flutter:^{version}"
+    registry: pub:pug_flutter
+    # sdk.devices.v1 stays out: Flutter calls it only for opt-in push, which no server serves yet.
+    before_protocol: [sdk.events.v1, sdk.profiles.v1]
     docs:
       - file: src/content/docs/sdks/flutter.mdx
         pin: "pug_flutter: ^{version}"
@@ -57,11 +79,15 @@ repos:
       protoc: "35.1"
   sdk-go:
     install: go get github.com/pug-sh/sdk-go@v{version}
+    registry: tags
+    before_protocol: [sdk.events.v1, sdk.profiles.v1, shared.activity.v1, shared.insights.v1, shared.profiles.v1]
     docs:
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Go SDK version | `{version}` |"
   sdk-ios:
     install: '.package(url: "https://github.com/pug-sh/sdk-ios.git", from: "{version}")'
+    registry: tags
+    before_protocol: [sdk.events.v1, sdk.profiles.v1]
     docs:
       - file: src/content/docs/sdks/ios.mdx
         pin: '.package(url: "https://github.com/pug-sh/sdk-ios.git", from: "{version}")'
@@ -71,16 +97,22 @@ repos:
         pin: "| iOS SDK version | `{version}` |"
   sdk-node:
     install: npm install @pug-sh/node@{version}
+    registry: npm:@pug-sh/node
+    before_protocol: [sdk.events.v1, sdk.profiles.v1, shared.activity.v1, shared.insights.v1, shared.profiles.v1]
     docs:
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Node SDK version | `{version}` |"
   sdk-react-native:
     install: npm install @pug-sh/react-native@{version}
+    registry: npm:@pug-sh/react-native
+    before_protocol: [sdk.events.v1, sdk.profiles.v1]
     # Its protos stay at the pin of the sdk-android and sdk-ios releases it bundles, so the typed
     # events match what those know: its Makefile says to bump it only to their pin.
     skip_protos: true
   sdk-ruby:
     install: gem install pug-sh -v {version}
+    registry: gem:pug-sh
+    before_protocol: [sdk.events.v1, sdk.profiles.v1, shared.activity.v1, shared.insights.v1, shared.profiles.v1]
     docs:
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Ruby SDK version | `{version}` |"
