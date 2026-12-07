@@ -26,6 +26,8 @@ type Collector struct {
 	gh  *gh.Client
 	cfg *config.Config
 	src *sources
+	// builtFroms holds builtFrom's answers by proto commit, for one collection.
+	builtFroms map[string]*BuiltFrom
 }
 
 func New(c *gh.Client, cfg *config.Config, ep Endpoints) *Collector {

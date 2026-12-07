@@ -59,9 +59,10 @@ type Published struct {
 }
 
 // published lists the release versions registry serves, in version order. registry is
-// <kind>:<name>, as leo.yaml has it. Maven lists versions without times, so a version in tagged,
-// whose time comes from its tag, is left without one rather than asked for it.
-func (s *sources) published(ctx context.Context, registry string, tagged map[string]bool) ([]Published, error) {
+// <kind>:<name>, as leo.yaml has it. Maven lists versions without times, so a version in timed,
+// whose time leo has already, from its tag or an earlier run, is left without one rather than
+// asked for it.
+func (s *sources) published(ctx context.Context, registry string, timed map[string]bool) ([]Published, error) {
 	kind, name, _ := strings.Cut(registry, ":")
 	var (
 		out []Published
@@ -75,7 +76,7 @@ func (s *sources) published(ctx context.Context, registry string, tagged map[str
 	case "pub":
 		out, err = s.pub(ctx, name)
 	case "maven":
-		out, err = s.maven(ctx, name, tagged)
+		out, err = s.maven(ctx, name, timed)
 	default:
 		return nil, fmt.Errorf("registry %s: unknown kind %q", registry, kind)
 	}
@@ -147,8 +148,8 @@ func (s *sources) pub(ctx context.Context, name string) ([]Published, error) {
 }
 
 // maven lists the versions of <group>:<artifact>. Its metadata gives no times, so the time of a
-// version not in tagged is its pom's Last-Modified.
-func (s *sources) maven(ctx context.Context, name string, tagged map[string]bool) ([]Published, error) {
+// version not in timed is its pom's Last-Modified.
+func (s *sources) maven(ctx context.Context, name string, timed map[string]bool) ([]Published, error) {
 	group, artifact, ok := strings.Cut(name, ":")
 	if !ok || group == "" || artifact == "" {
 		return nil, errors.New("want maven:<group>:<artifact>")
@@ -175,7 +176,7 @@ func (s *sources) maven(ctx context.Context, name string, tagged map[string]bool
 			continue
 		}
 		p := Published{Version: version}
-		if !tagged[version] {
+		if !timed[version] {
 			if p.Time, err = s.lastModified(ctx, fmt.Sprintf("%s/%s/%s-%s.pom", base, v, artifact, v)); err != nil {
 				return nil, err
 			}
