@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -55,6 +56,60 @@ func (c *Client) SubtreeSHA(ctx context.Context, repo, commit, dir string) (stri
 		}
 	}
 	return "", nil
+}
+
+// DirSHA returns the tree of the directory at path in ref, at any depth, or "" if it has none. It
+// lists the parent of path through the contents API, so only a 404 means none.
+func (c *Client) DirSHA(ctx context.Context, repo, ref, path string) (string, error) {
+	parent := ""
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		parent = path[:i]
+	}
+	_, entries, _, err := c.rest.Repositories.GetContents(ctx, Org, repo, parent, &github.RepositoryContentGetOptions{Ref: ref})
+	if isStatus(err, 404) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: list %s at %s: %w", repo, parent, Short(ref), err)
+	}
+	for _, e := range entries {
+		if e.GetPath() == path && e.GetType() == "dir" {
+			return e.GetSHA(), nil
+		}
+	}
+	return "", nil
+}
+
+// TreeEntry is one file or directory in a tree listing.
+type TreeEntry struct {
+	Path string
+	Type string
+	SHA  string
+}
+
+// Tree lists the tree sha and everything below it. It fails if GitHub truncated the listing.
+func (c *Client) Tree(ctx context.Context, repo, sha string) ([]TreeEntry, error) {
+	tree, _, err := c.rest.Git.GetTree(ctx, Org, repo, sha, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s: read tree %s: %w", repo, Short(sha), err)
+	}
+	if tree.GetTruncated() {
+		return nil, fmt.Errorf("%s: tree %s is too large for GitHub to list at once", repo, Short(sha))
+	}
+	entries := make([]TreeEntry, len(tree.Entries))
+	for i, e := range tree.Entries {
+		entries[i] = TreeEntry{Path: e.GetPath(), Type: e.GetType(), SHA: e.GetSHA()}
+	}
+	return entries, nil
+}
+
+// CommitTime returns when a commit was committed.
+func (c *Client) CommitTime(ctx context.Context, repo, sha string) (time.Time, error) {
+	commit, _, err := c.rest.Repositories.GetCommit(ctx, Org, repo, sha, nil)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s: read commit %s: %w", repo, Short(sha), err)
+	}
+	return commit.GetCommit().GetCommitter().GetDate().UTC(), nil
 }
 
 // Files returns the blob of each file directly in dir at ref, by path. It's empty when dir doesn't
