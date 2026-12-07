@@ -1,0 +1,317 @@
+package compat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Endpoints are the base URLs the data is read from, besides GitHub: the SDKs' package
+// registries, the container registry pug's images are pushed to, and the Buf Schema Registry.
+type Endpoints struct {
+	NPM, RubyGems, Pub, Maven, GHCR, BSR string
+}
+
+// Production is where the real registries answer. Each is read anonymously.
+var Production = Endpoints{
+	NPM:      "https://registry.npmjs.org",
+	RubyGems: "https://rubygems.org",
+	Pub:      "https://pub.dev",
+	Maven:    "https://repo1.maven.org/maven2",
+	GHCR:     "https://ghcr.io",
+	BSR:      "https://buf.build",
+}
+
+// serverImage is the image each pug release ships, on ghcr.io.
+const serverImage = "pug-sh/pug-server"
+
+// manifestTypes are the forms an image's manifest can take: a multi-platform index or list, or a
+// single manifest. The registry answers 404 for a form the request doesn't accept.
+var manifestTypes = []string{
+	"application/vnd.oci.image.index.v1+json",
+	"application/vnd.docker.distribution.manifest.list.v2+json",
+	"application/vnd.oci.image.manifest.v1+json",
+	"application/vnd.docker.distribution.manifest.v2+json",
+}
+
+type sources struct {
+	ep   Endpoints
+	http *http.Client
+}
+
+func newSources(ep Endpoints) *sources {
+	return &sources{ep: ep, http: &http.Client{Timeout: 30 * time.Second}}
+}
+
+// Published is a release version a registry serves, and when it was published.
+type Published struct {
+	Version string
+	Time    time.Time
+}
+
+// published lists the release versions registry serves, in version order. registry is
+// <kind>:<name>, as leo.yaml has it. Maven lists versions without times, so a version in tagged,
+// whose time comes from its tag, is left without one rather than asked for it.
+func (s *sources) published(ctx context.Context, registry string, tagged map[string]bool) ([]Published, error) {
+	kind, name, _ := strings.Cut(registry, ":")
+	var (
+		out []Published
+		err error
+	)
+	switch kind {
+	case "npm":
+		out, err = s.npm(ctx, name)
+	case "gem":
+		out, err = s.gem(ctx, name)
+	case "pub":
+		out, err = s.pub(ctx, name)
+	case "maven":
+		out, err = s.maven(ctx, name, tagged)
+	default:
+		return nil, fmt.Errorf("registry %s: unknown kind %q", registry, kind)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("registry %s: %w", registry, err)
+	}
+	slices.SortFunc(out, func(a, b Published) int { return compareVersions(a.Version, b.Version) })
+	return out, nil
+}
+
+func (s *sources) npm(ctx context.Context, name string) ([]Published, error) {
+	var doc struct {
+		Versions map[string]json.RawMessage `json:"versions"`
+		// Time has each version's publish time, beside keys that aren't all times.
+		Time map[string]json.RawMessage `json:"time"`
+	}
+	if err := s.getJSON(ctx, s.ep.NPM+"/"+url.PathEscape(name), &doc); err != nil {
+		return nil, err
+	}
+	var out []Published
+	for v := range doc.Versions {
+		version, ok := releaseVersion(v)
+		if !ok {
+			continue
+		}
+		var published time.Time
+		if err := json.Unmarshal(doc.Time[v], &published); err != nil {
+			return nil, fmt.Errorf("no publish time for %s: %w", v, err)
+		}
+		out = append(out, Published{Version: version, Time: published})
+	}
+	return out, nil
+}
+
+func (s *sources) gem(ctx context.Context, name string) ([]Published, error) {
+	var versions []struct {
+		Number    string    `json:"number"`
+		CreatedAt time.Time `json:"created_at"`
+	}
+	if err := s.getJSON(ctx, s.ep.RubyGems+"/api/v1/versions/"+url.PathEscape(name)+".json", &versions); err != nil {
+		return nil, err
+	}
+	var out []Published
+	for _, v := range versions {
+		if version, ok := releaseVersion(v.Number); ok {
+			out = append(out, Published{Version: version, Time: v.CreatedAt})
+		}
+	}
+	return out, nil
+}
+
+func (s *sources) pub(ctx context.Context, name string) ([]Published, error) {
+	var doc struct {
+		Versions []struct {
+			Version   string    `json:"version"`
+			Published time.Time `json:"published"`
+		} `json:"versions"`
+	}
+	if err := s.getJSON(ctx, s.ep.Pub+"/api/packages/"+url.PathEscape(name), &doc); err != nil {
+		return nil, err
+	}
+	var out []Published
+	for _, v := range doc.Versions {
+		if version, ok := releaseVersion(v.Version); ok {
+			out = append(out, Published{Version: version, Time: v.Published})
+		}
+	}
+	return out, nil
+}
+
+// maven lists the versions of <group>:<artifact>. Its metadata gives no times, so the time of a
+// version not in tagged is its pom's Last-Modified.
+func (s *sources) maven(ctx context.Context, name string, tagged map[string]bool) ([]Published, error) {
+	group, artifact, ok := strings.Cut(name, ":")
+	if !ok || group == "" || artifact == "" {
+		return nil, errors.New("want maven:<group>:<artifact>")
+	}
+	base := s.ep.Maven + "/" + strings.ReplaceAll(group, ".", "/") + "/" + artifact
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/maven-metadata.xml", nil)
+	if err != nil {
+		return nil, err
+	}
+	_, body, err := s.fetch(req)
+	if err != nil {
+		return nil, err
+	}
+	var meta struct {
+		Versions []string `xml:"versioning>versions>version"`
+	}
+	if err := xml.Unmarshal(body, &meta); err != nil {
+		return nil, fmt.Errorf("maven-metadata.xml: %w", err)
+	}
+	var out []Published
+	for _, v := range meta.Versions {
+		version, ok := releaseVersion(v)
+		if !ok {
+			continue
+		}
+		p := Published{Version: version}
+		if !tagged[version] {
+			if p.Time, err = s.lastModified(ctx, fmt.Sprintf("%s/%s/%s-%s.pom", base, v, artifact, v)); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (s *sources) lastModified(ctx context.Context, u string) (time.Time, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	header, _, err := s.fetch(req)
+	if err != nil {
+		return time.Time{}, err
+	}
+	t, err := http.ParseTime(header.Get("Last-Modified"))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("HEAD %s: Last-Modified: %w", u, err)
+	}
+	return t, nil
+}
+
+// imageExists reports whether ghcr.io has the server image of a pug release, through the
+// registry API and an anonymous pull token.
+func (s *sources) imageExists(ctx context.Context, version string) (bool, error) {
+	var token struct {
+		Token string `json:"token"`
+	}
+	scope := url.Values{"scope": {"repository:" + serverImage + ":pull"}}
+	if err := s.getJSON(ctx, s.ep.GHCR+"/token?"+scope.Encode(), &token); err != nil {
+		return false, fmt.Errorf("ghcr.io pull token: %w", err)
+	}
+	if token.Token == "" {
+		return false, errors.New("ghcr.io pull token: the answer has none")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.ep.GHCR+"/v2/"+serverImage+"/manifests/"+url.PathEscape(version), nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token.Token)
+	req.Header.Set("Accept", strings.Join(manifestTypes, ", "))
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return false, err
+	}
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	}
+	return false, fmt.Errorf("HEAD %s: %s", req.URL, resp.Status)
+}
+
+// bsrCommit is what the Buf Schema Registry says about a commit of a module.
+type bsrCommit struct {
+	CreateTime time.Time
+	// SourceControlURL is the commit the module was pushed from, as a GitHub URL, or "" if the
+	// push didn't name one.
+	SourceControlURL string
+}
+
+// bsrCommit reads a module commit by its id, anonymously, over the registry's Connect API.
+func (s *sources) bsrCommit(ctx context.Context, id string) (bsrCommit, error) {
+	type ref struct {
+		ID string `json:"id"`
+	}
+	payload, err := json.Marshal(struct {
+		ResourceRefs []ref `json:"resourceRefs"`
+	}{[]ref{{ID: id}}})
+	if err != nil {
+		return bsrCommit{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.ep.BSR+"/buf.registry.module.v1.CommitService/GetCommits", bytes.NewReader(payload))
+	if err != nil {
+		return bsrCommit{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	_, body, err := s.fetch(req)
+	if err != nil {
+		return bsrCommit{}, fmt.Errorf("Buf commit %s: %w", id, err)
+	}
+	var out struct {
+		Commits []struct {
+			CreateTime       time.Time `json:"createTime"`
+			SourceControlURL string    `json:"sourceControlUrl"`
+		} `json:"commits"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return bsrCommit{}, fmt.Errorf("Buf commit %s: %w", id, err)
+	}
+	if len(out.Commits) != 1 {
+		return bsrCommit{}, fmt.Errorf("Buf commit %s: the answer has %d commits", id, len(out.Commits))
+	}
+	c := out.Commits[0]
+	return bsrCommit{CreateTime: c.CreateTime.UTC(), SourceControlURL: c.SourceControlURL}, nil
+}
+
+func (s *sources) getJSON(ctx context.Context, u string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	_, body, err := s.fetch(req)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("GET %s: %w", u, err)
+	}
+	return nil
+}
+
+// fetch sends req and reads the answer. Any status but 200 is an error, which quotes the start
+// of the body, where a registry says what went wrong.
+func (s *sources) fetch(req *http.Request) (http.Header, []byte, error) {
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s %s: %w", req.Method, req.URL, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		said := strings.TrimSpace(string(body))
+		if len(said) > 200 {
+			said = said[:200]
+		}
+		return nil, nil, fmt.Errorf("%s %s: %s %s", req.Method, req.URL, resp.Status, said)
+	}
+	return resp.Header, body, nil
+}
