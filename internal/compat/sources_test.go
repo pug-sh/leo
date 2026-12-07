@@ -5,53 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-// route is one canned answer of the fake registries. check, if set, looks at the request first.
-type route struct {
-	status int
-	header map[string]string
-	body   string
-	check  func(t *testing.T, r *http.Request)
-}
-
-func endpointsAt(base string) Endpoints {
-	return Endpoints{NPM: base, RubyGems: base, Pub: base, Maven: base, GHCR: base, BSR: base}
-}
-
-// fakeSources serves routes from one server that every endpoint points at. A route's key is the
-// method, the escaped path and, after a ?, the unescaped query. Any other request fails the test.
-func fakeSources(t *testing.T, routes map[string]route) *sources {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := r.Method + " " + r.URL.EscapedPath()
-		if r.URL.RawQuery != "" {
-			query, _ := url.QueryUnescape(r.URL.RawQuery)
-			key += "?" + query
-		}
-		rt, ok := routes[key]
-		if !ok {
-			t.Errorf("unexpected request %s", key)
-			http.Error(w, "unexpected request", http.StatusTeapot)
-			return
-		}
-		if rt.check != nil {
-			rt.check(t, r)
-		}
-		for k, v := range rt.header {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(rt.status)
-		io.WriteString(w, rt.body)
-	}))
-	t.Cleanup(srv.Close)
-	return newSources(endpointsAt(srv.URL))
-}
 
 // publishedLines renders versions one per line with their times in UTC, so a list compares at once.
 func publishedLines(ps []Published) []string {
