@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pug-sh/leo/internal/compat"
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/devices"
 	"github.com/pug-sh/leo/internal/docs"
@@ -129,7 +130,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return docs.Run(ctx, c, cfg, runURL())
+		return docs.Run(ctx, c, cfg, compat.Production, runURL())
 
 	case "doctor":
 		c, err := parse()
