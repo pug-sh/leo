@@ -31,6 +31,9 @@ type Collector struct {
 	src *sources
 	// builtFroms holds builtFrom's answers by proto commit, for one collection.
 	builtFroms map[string]*BuiltFrom
+	// shippedSince is the first server, in version order, that shipped since the data that a
+	// collection starts from, or "" if none did. A first server after it may be wrong now.
+	shippedSince string
 }
 
 func New(c *gh.Client, cfg *config.Config, ep Endpoints) *Collector {
@@ -53,11 +56,27 @@ func (c *Collector) Collect(ctx context.Context, prev *Data) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.shippedSince = newlyShipped(prev.Servers, servers)
 	sdks, err := c.sdks(ctx, prev.SDKs, servers)
 	if err != nil {
 		return nil, err
 	}
 	return &Data{Format: Format, BeforeProtocol: before, SDKs: sdks, Servers: servers}, nil
+}
+
+// newlyShipped returns the first server of now, which is in version order, that prev doesn't have
+// as shipped, or "" if there's none.
+func newlyShipped(prev, now []Server) string {
+	was := make(map[string]bool, len(prev))
+	for _, s := range prev {
+		was[s.Version] = s.Shipped
+	}
+	for _, s := range now {
+		if s.Shipped && !was[s.Version] {
+			return s.Version
+		}
+	}
+	return ""
 }
 
 func (c *Collector) beforeProtocol() (map[string][]string, error) {
