@@ -110,9 +110,7 @@ func Run(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoi
 
 	var data *dataFile
 	if collects {
-		if data, err = collectData(ctx, c, cfg, ep, base, tip); err != nil {
-			return err
-		}
+		data = collectData(ctx, c, cfg, ep, base, tip)
 		if data.onMain {
 			files[data.path] = data.main
 		}
@@ -149,32 +147,46 @@ type dataFile struct {
 	changes []string
 	// err is why the collection failed, if it did.
 	err error
+	// unread is whether the copy on Leo's branch couldn't be read.
+	unread bool
 }
+
+// unlisted is the change that the pull request lists for data it can't compare with main's.
+const unlisted = "changes I can't list, since I can't read this data"
 
 // collectData collects the compatibility data on top of the copy on Leo's branch, which has what
 // Leo's last run collected, or on main's without one. If collecting fails, the data stays as it
-// was: the branch's copy, or main's.
-func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoints, base, tip string) (*dataFile, error) {
+// was: the branch's copy, or main's. A copy on main that can't be read fails the collection, and
+// one on the branch that can't be read leaves main's to collect on.
+func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoints, base, tip string) *dataFile {
 	d := &dataFile{path: cfg.Compatibility.File}
-	var err error
-	if d.main, d.onMain, err = c.FileAt(ctx, Repo, tip, d.path); err != nil {
-		return nil, err
-	}
-	branch, onBranch, err := c.FileAt(ctx, Repo, syncBranch, d.path)
-	if err != nil {
-		return nil, err
+	var mainErr error
+	d.main, d.onMain, mainErr = c.FileAt(ctx, Repo, tip, d.path)
+	branch, onBranch, branchErr := c.FileAt(ctx, Repo, syncBranch, d.path)
+	d.unread = branchErr != nil
+	if mainErr != nil {
+		// Without main's copy there's nothing to collect on or to compare with, so the data stays
+		// as the branch has it.
+		d.err = errors.Join(mainErr, branchErr)
+		if onBranch {
+			d.next, d.changes = branch, []string{unlisted}
+		}
+		return d
 	}
 	// A copy on main in a format this leo doesn't read, a newer leo's, stays as it is whatever Leo's
 	// branch has: collecting on the branch's copy would put an older format over it.
-	if d.onMain {
-		var format *compat.FormatError
-		if _, err := compat.Parse(d.main); errors.As(err, &format) {
-			d.err = fmt.Errorf("%s on %s: %w", d.path, base, err)
-			return d, nil
-		}
+	var format *compat.FormatError
+	if _, err := compat.Parse(d.main); errors.As(err, &format) {
+		d.err = fmt.Errorf("%s on %s: %w", d.path, base, err)
+		return d
 	}
 	prev, from := d.main, base
-	if onBranch {
+	switch {
+	case branchErr != nil:
+		// The branch's copy has what the sources showed Leo's last run, and collecting on main's
+		// reads that again.
+		c.Logf("%s: collecting on %s's copy, since I can't read %s's: %v", Repo, base, syncBranch, branchErr)
+	case onBranch:
 		prev, from = branch, syncBranch
 	}
 	next, err := d.collect(ctx, compat.New(c, cfg, ep), prev, from)
@@ -184,7 +196,7 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	if !bytes.Equal(next, d.main) {
 		d.next, d.changes = next, describe(d.main, next)
 	}
-	return d, nil
+	return d
 }
 
 // collect returns the data collected again on top of prev, the copy on from. A copy in a format
@@ -206,7 +218,7 @@ func describe(main, next []byte) []string {
 	was, errWas := compat.Parse(main)
 	now, errNow := compat.Parse(next)
 	if errWas != nil || errNow != nil {
-		return []string{"changes I can't list, since I can't read this data"}
+		return []string{unlisted}
 	}
 	if changes := compat.Changes(was, now); len(changes) > 0 {
 		return changes
@@ -310,6 +322,11 @@ func publish(ctx context.Context, c *gh.Client, base, tip string, files, next ma
 		if data == nil {
 			c.Logf("%s: %s names every SDK's latest release", Repo, base)
 			return b.Settle(ctx, c, pr, fmt.Sprintf("%s names these versions now, so I'm closing this.", base))
+		}
+		if data.unread && data.err != nil {
+			// Neither read nor collected again, the data on the branch may not be on main yet.
+			c.Logf("%s: I've left %s as it is, since I can't tell which data it has", Repo, syncBranch)
+			return nil
 		}
 		c.Logf("%s: %s needs no changes", Repo, base)
 		return b.Settle(ctx, c, pr, fmt.Sprintf("%s has these changes now, so I'm closing this.", base))
