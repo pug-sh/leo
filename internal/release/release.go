@@ -137,7 +137,7 @@ func (r *Releaser) state(ctx context.Context, dir string, repo gh.Repo) (State, 
 	sdk := repo.HasTopic(sdkTopic)
 	for _, c := range commits {
 		for _, f := range c.Files {
-			if Shipped(f, sdk, rc.Unshipped) {
+			if Shipped(f, sdk, rc.Unshipped) && !(sdk && devOnly(ctx, dir, c.SHA, f)) {
 				st.Unreleased = append(st.Unreleased, c)
 				break
 			}
