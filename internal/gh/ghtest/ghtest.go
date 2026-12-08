@@ -3,7 +3,7 @@ package ghtest
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -135,14 +135,14 @@ func (s *Server) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.UnmarshalRead(r.Body, &req); err != nil {
 		s.t.Errorf("decode GraphQL request: %v", err)
 		return
 	}
 	for _, route := range s.graphql {
 		if strings.Contains(req.Query, route.match) && varsMatch(req.Variables, route.vars) {
 			if route.err != "" {
-				json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": route.err}}})
+				json.MarshalWrite(w, map[string]any{"errors": []map[string]string{{"message": route.err}}})
 				return
 			}
 			fmt.Fprintf(w, `{"data":%s}`, route.data)

@@ -3,7 +3,8 @@ package compat
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -89,9 +90,9 @@ func (s *sources) published(ctx context.Context, registry string, timed map[stri
 
 func (s *sources) npm(ctx context.Context, name string) ([]Published, error) {
 	var doc struct {
-		Versions map[string]json.RawMessage `json:"versions"`
+		Versions map[string]jsontext.Value `json:"versions"`
 		// Time has each version's publish time, beside keys that aren't all times.
-		Time map[string]json.RawMessage `json:"time"`
+		Time map[string]jsontext.Value `json:"time"`
 	}
 	if err := s.getJSON(ctx, s.ep.NPM+"/"+url.PathEscape(name), &doc); err != nil {
 		return nil, err

@@ -3,9 +3,9 @@
 package compat
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,7 +34,7 @@ type Data struct {
 // Server is a release of pug.
 type Server struct {
 	// Protocol is the tag's protocol.json, or nil if it has none.
-	Protocol json.RawMessage `json:"protocol"`
+	Protocol jsontext.Value `json:"protocol"`
 	// Shipped is whether the release's server image exists.
 	Shipped bool `json:"shipped"`
 	// Tested is "<repo>/<version>" for each SDK capture the tag replays, or nil if the tag has no
@@ -47,11 +47,11 @@ type Server struct {
 // Release is a release of an SDK: a tag, a published version, or both.
 type Release struct {
 	// BuiltFrom is set only for a tagged release without protocol.json.
-	BuiltFrom *BuiltFrom      `json:"built_from"`
-	Protocol  json.RawMessage `json:"protocol"`
-	Published bool            `json:"published"`
-	Retracted bool            `json:"retracted"`
-	Tagged    bool            `json:"tagged"`
+	BuiltFrom *BuiltFrom     `json:"built_from"`
+	Protocol  jsontext.Value `json:"protocol"`
+	Published bool           `json:"published"`
+	Retracted bool           `json:"retracted"`
+	Tagged    bool           `json:"tagged"`
 	// Time is the tag's time, or the publish time of a version with no tag.
 	Time    time.Time `json:"time"`
 	Version string    `json:"version"`
@@ -99,7 +99,7 @@ func Parse(data []byte) (*Data, error) {
 	return &d, nil
 }
 
-func nilIfNull(raw json.RawMessage) json.RawMessage {
+func nilIfNull(raw jsontext.Value) jsontext.Value {
 	if string(raw) == "null" {
 		return nil
 	}
@@ -138,14 +138,19 @@ func (d *Data) Marshal() ([]byte, error) {
 		out.SDKs[repo] = sorted
 	}
 
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
+	// Deterministic sorts the maps by key. FormatNilSliceAsNull writes a missing capture list as
+	// null rather than []. PreserveRawStrings keeps the escapes protocol.json was written with.
+	// HTML isn't escaped, since v2 does that only when asked.
+	data, err := json.Marshal(out,
+		json.Deterministic(true),
+		json.FormatNilSliceAsNull(true),
+		jsontext.PreserveRawStrings(true),
+		jsontext.WithIndent("  "),
+	)
+	if err != nil {
 		return nil, fmt.Errorf("compatibility data: %w", err)
 	}
-	return buf.Bytes(), nil
+	return append(data, '\n'), nil
 }
 
 func toSecond(t time.Time) time.Time {

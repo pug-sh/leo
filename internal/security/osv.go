@@ -2,7 +2,7 @@ package security
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -44,7 +44,7 @@ func (o *OSV) Aliases(ctx context.Context, id string) ([]string, error) {
 	var vuln struct {
 		Aliases []string `json:"aliases"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&vuln); err != nil {
+	if err := json.UnmarshalRead(resp.Body, &vuln); err != nil {
 		return nil, fmt.Errorf("osv.dev: %s: %w", id, err)
 	}
 	o.cache[id] = vuln.Aliases
