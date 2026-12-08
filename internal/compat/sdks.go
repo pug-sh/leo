@@ -17,9 +17,10 @@ import (
 const sdkTopic = "pug-sdk"
 
 // sdks returns the releases of every SDK repo: each release tag, and each version its registry
-// serves. A release in prev isn't read again, except that whether it's published is asked again
-// while it isn't, a first server it waits for is looked for again, and whether it's retracted is
-// read again from the newest tag's go.mod.
+// serves. A release in prev isn't read again, except that a version published before its tag is
+// read again once the tag is there, whether it's published is asked again while it isn't, its
+// first server is looked for again while it waits for one or once an earlier server ships, and
+// whether it's retracted is read again from the newest tag's go.mod.
 func (c *Collector) sdks(ctx context.Context, prev map[string][]Release, servers []Server) (map[string][]Release, error) {
 	repos, err := c.gh.Repos(ctx)
 	if err != nil {
@@ -92,12 +93,21 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 	out := make([]Release, 0, len(versions))
 	for _, version := range versions {
 		r, ok := known[version]
+		_, isTagged := tagged[version]
 		switch {
 		case !ok:
 			if r, err = c.release(ctx, repo, version, tagged, published, servers); err != nil {
 				return nil, err
 			}
-		case r.BuiltFrom != nil && r.BuiltFrom.FirstServer == "":
+		case !r.Tagged && isTagged:
+			// Published before it was tagged: the tag is read now, and what the data knows of the
+			// version's publication and retraction stays.
+			was := r
+			if r, err = c.release(ctx, repo, version, tagged, published, servers); err != nil {
+				return nil, err
+			}
+			r.Published, r.Retracted = was.Published, was.Retracted
+		case r.BuiltFrom != nil && c.stale(r.BuiltFrom):
 			if r.BuiltFrom, err = c.builtFrom(ctx, r.BuiltFrom.ProtoCommit, servers); err != nil {
 				return nil, err
 			}
@@ -125,6 +135,12 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 		}
 	}
 	return out, nil
+}
+
+// stale reports whether b's first server may be wrong now: it waits for one, or a server before
+// it, in version order, has shipped since.
+func (c *Collector) stale(b *BuiltFrom) bool {
+	return b.FirstServer == "" || c.shippedSince != "" && compareVersions(c.shippedSince, b.FirstServer) < 0
 }
 
 // release reads a version leo hasn't seen before. A tagged release without protocol.json gets

@@ -59,10 +59,10 @@ type Published struct {
 	Time    time.Time
 }
 
-// published lists the release versions registry serves, in version order. registry is
-// <kind>:<name>, as leo.yaml has it. Maven lists versions without times, so a version in timed,
-// whose time leo has already, from its tag or an earlier run, is left without one rather than
-// asked for it.
+// published lists the release versions registry serves, in version order, none for a package it
+// doesn't have yet. registry is <kind>:<name>, as leo.yaml has it. Maven lists versions without
+// times, so a version in timed, whose time leo has already, from its tag or an earlier run, is
+// left without one rather than asked for it.
 func (s *sources) published(ctx context.Context, registry string, timed map[string]bool) ([]Published, error) {
 	kind, name, _ := strings.Cut(registry, ":")
 	var (
@@ -95,7 +95,7 @@ func (s *sources) npm(ctx context.Context, name string) ([]Published, error) {
 		Time map[string]jsontext.Value `json:"time"`
 	}
 	if err := s.getJSON(ctx, s.ep.NPM+"/"+url.PathEscape(name), &doc); err != nil {
-		return nil, err
+		return nil, unpublished(err)
 	}
 	var out []Published
 	for v := range doc.Versions {
@@ -118,7 +118,7 @@ func (s *sources) gem(ctx context.Context, name string) ([]Published, error) {
 		CreatedAt time.Time `json:"created_at"`
 	}
 	if err := s.getJSON(ctx, s.ep.RubyGems+"/api/v1/versions/"+url.PathEscape(name)+".json", &versions); err != nil {
-		return nil, err
+		return nil, unpublished(err)
 	}
 	var out []Published
 	for _, v := range versions {
@@ -137,7 +137,7 @@ func (s *sources) pub(ctx context.Context, name string) ([]Published, error) {
 		} `json:"versions"`
 	}
 	if err := s.getJSON(ctx, s.ep.Pub+"/api/packages/"+url.PathEscape(name), &doc); err != nil {
-		return nil, err
+		return nil, unpublished(err)
 	}
 	var out []Published
 	for _, v := range doc.Versions {
@@ -162,7 +162,7 @@ func (s *sources) maven(ctx context.Context, name string, timed map[string]bool)
 	}
 	_, body, err := s.fetch(req)
 	if err != nil {
-		return nil, err
+		return nil, unpublished(err)
 	}
 	var meta struct {
 		Versions []string `xml:"versioning>versions>version"`
@@ -296,8 +296,26 @@ func (s *sources) getJSON(ctx context.Context, u string, v any) error {
 	return nil
 }
 
-// fetch sends req and reads the answer. Any status but 200 is an error, which quotes the start
-// of the body, where a registry says what went wrong.
+// statusError is fetch's error for an answer other than 200.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
+// unpublished is err, except for the 404 that a registry answers when it lists the versions of a
+// package it doesn't have: before an SDK's first release is published there, it has none.
+func unpublished(err error) error {
+	var e *statusError
+	if errors.As(err, &e) && e.code == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+// fetch sends req and reads the answer. Any status but 200 is a *statusError, which quotes the
+// start of the body, where a registry says what went wrong.
 func (s *sources) fetch(req *http.Request) (http.Header, []byte, error) {
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -313,7 +331,7 @@ func (s *sources) fetch(req *http.Request) (http.Header, []byte, error) {
 		if len(said) > 200 {
 			said = said[:200]
 		}
-		return nil, nil, fmt.Errorf("%s %s: %s %s", req.Method, req.URL, resp.Status, said)
+		return nil, nil, &statusError{code: resp.StatusCode, msg: fmt.Sprintf("%s %s: %s %s", req.Method, req.URL, resp.Status, said)}
 	}
 	return resp.Header, body, nil
 }

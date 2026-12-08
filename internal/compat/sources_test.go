@@ -101,6 +101,32 @@ func TestPublishedFailsOnServerError(t *testing.T) {
 	}
 }
 
+func TestPublishedIsEmptyBeforeTheFirstPublish(t *testing.T) {
+	// Each registry answers 404 for a package it doesn't have yet, which only means that nothing is
+	// published: an SDK whose first release isn't out mustn't fail the whole collection.
+	s := fakeSources(t, map[string]route{
+		"GET /@pug-sh%2Fbrowser":                 {status: 404, body: `{"error": "Not found"}`},
+		"GET /api/v1/versions/pug-sh.json":       {status: 404, body: "This rubygem could not be found."},
+		"GET /api/packages/pug_flutter":          {status: 404, body: `{"error": {"code": "NotFound"}}`},
+		"GET /sh/pug/android/maven-metadata.xml": {status: 404},
+	})
+	for _, registry := range []string{"npm:@pug-sh/browser", "gem:pug-sh", "pub:pug_flutter", "maven:sh.pug:android"} {
+		if got, err := s.published(context.Background(), registry, nil); err != nil || len(got) != 0 {
+			t.Errorf("published(%s) of a package not published yet = %q, %v; want none, nil", registry, publishedLines(got), err)
+		}
+	}
+
+	// A version that Maven lists has a pom: only the listing's 404 means none.
+	s = fakeSources(t, map[string]route{
+		"GET /sh/pug/android/maven-metadata.xml": {status: 200, body: `<metadata><versioning><versions>
+<version>0.3.0</version></versions></versioning></metadata>`},
+		"HEAD /sh/pug/android/0.3.0/android-0.3.0.pom": {status: 404},
+	})
+	if got, err := s.published(context.Background(), "maven:sh.pug:android", nil); err == nil {
+		t.Errorf("published(maven) when a listed version's pom answers 404 = %q, nil; want an error", publishedLines(got))
+	}
+}
+
 func TestPublishedRejectsUnknownKind(t *testing.T) {
 	s := fakeSources(t, nil)
 	for _, registry := range []string{"cargo:pug", "tags"} {

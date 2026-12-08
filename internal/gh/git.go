@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -101,15 +100,6 @@ func (c *Client) Tree(ctx context.Context, repo, sha string) ([]TreeEntry, error
 		entries[i] = TreeEntry{Path: e.GetPath(), Type: e.GetType(), SHA: e.GetSHA()}
 	}
 	return entries, nil
-}
-
-// CommitTime returns when a commit was committed.
-func (c *Client) CommitTime(ctx context.Context, repo, sha string) (time.Time, error) {
-	commit, _, err := c.rest.Repositories.GetCommit(ctx, Org, repo, sha, nil)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("%s: read commit %s: %w", repo, Short(sha), err)
-	}
-	return commit.GetCommit().GetCommitter().GetDate().UTC(), nil
 }
 
 // Files returns the blob of each file directly in dir at ref, by path. It's empty when dir doesn't

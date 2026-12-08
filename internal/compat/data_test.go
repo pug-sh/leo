@@ -230,6 +230,9 @@ func TestReleaseVersion(t *testing.T) {
 		{"v0.0.10", "0.0.10", true},
 		{"v0.0.0-stage", "", false},
 		{"v0.1.0-rc.1", "", false},
+		// release.Version rejects a leading zero, and semver orders such a version with no other.
+		{"v01.2.3", "", false},
+		{"1.02.3", "", false},
 		{"v1.2", "", false},
 		{"latest", "", false},
 	} {

@@ -42,6 +42,9 @@ type Server struct {
 	Tested  []string  `json:"tested"`
 	Time    time.Time `json:"time"`
 	Version string    `json:"version"`
+	// tag is the release's tag as this run listed it, with or without its v, for builtFrom to
+	// compare with. The file doesn't keep it, and it's "" while the tag is gone.
+	tag string
 }
 
 // Release is a release of an SDK: a tag, a published version, or both.
@@ -69,6 +72,14 @@ type BuiltFrom struct {
 	PugCommit string `json:"pug_commit,omitempty"`
 }
 
+// FormatError is Parse's error for data in a format this leo doesn't read, such as one that a
+// newer leo wrote.
+type FormatError struct{ Format int }
+
+func (e *FormatError) Error() string {
+	return fmt.Sprintf("compatibility data has format %d, and this leo reads only format %d", e.Format, Format)
+}
+
 // Parse reads the data file. No file, nil, gives the empty data a first run starts from.
 func Parse(data []byte) (*Data, error) {
 	d := Data{Format: Format}
@@ -78,7 +89,7 @@ func Parse(data []byte) (*Data, error) {
 			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
 		if d.Format != Format {
-			return nil, fmt.Errorf("compatibility data has format %d, and this leo reads only format %d", d.Format, Format)
+			return nil, &FormatError{Format: d.Format}
 		}
 	}
 	if d.BeforeProtocol == nil {
@@ -167,10 +178,11 @@ func compareCaptures(a, b string) int {
 var releaseTag = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
 
 // releaseVersion returns the version a release tag or a published version names, without its v.
-// Anything else, a prerelease included, is not a release.
+// Anything else, a prerelease or a number with a leading zero included, is not a release, as for
+// release.Version.
 func releaseVersion(tag string) (string, bool) {
 	m := releaseTag.FindStringSubmatch(tag)
-	if m == nil {
+	if m == nil || !semver.IsValid("v"+m[1]) {
 		return "", false
 	}
 	return m[1], true

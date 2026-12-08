@@ -16,9 +16,10 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // within one.
 //
 // Buf links most commits to the pug commit they were pushed from. Then the first server is the
-// first shipped one, in version order, whose tag contains that commit; servers tagged before
-// the commit can't, so they aren't asked. A commit pushed without a link is placed by time
-// instead: the first shipped server tagged at or after it.
+// first shipped one, in version order, whose tag contains that commit. Each is asked, even one
+// tagged before the commit was made: git doesn't keep a commit's date after its parent's, so a
+// date can't rule a tag out. A commit pushed without a link is placed by time instead: the first
+// shipped server tagged at or after it.
 func (c *Collector) builtFrom(ctx context.Context, protoCommit string, servers []Server) (*BuiltFrom, error) {
 	if b, ok := c.builtFroms[protoCommit]; ok {
 		answer := *b
@@ -44,15 +45,12 @@ func (c *Collector) builtFrom(ctx context.Context, protoCommit string, servers [
 			return nil, fmt.Errorf("Buf commit %s: its source %s doesn't name a commit", protoCommit, commit.SourceControlURL)
 		}
 		b.PugCommit, b.How = pug, "source"
-		made, err := c.gh.CommitTime(ctx, ServerRepo, pug)
-		if err != nil {
-			return nil, err
-		}
 		for _, s := range servers {
-			if !s.Shipped || s.Time.Before(made) {
+			// A server whose tag is gone can't be compared, so nothing shows it has the commit.
+			if !s.Shipped || s.tag == "" {
 				continue
 			}
-			has, err := c.gh.OnBranch(ctx, ServerRepo, pug, "v"+s.Version)
+			has, err := c.gh.OnBranch(ctx, ServerRepo, pug, s.tag)
 			if err != nil {
 				return nil, err
 			}

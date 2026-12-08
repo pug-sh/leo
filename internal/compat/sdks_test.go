@@ -253,6 +253,26 @@ func TestSDKsResolvesWaitingFirstServer(t *testing.T) {
 		"0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol=nil built_from="+builtFrom0165)
 }
 
+func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
+	// The last run found 0.1.9 on npm before v0.1.9 was tagged. Now the tag is there, so it's read
+	// as a new tag would be: its time replaces the publish time, and its protocol.json is read.
+	// npm doesn't list 0.1.9 anymore, but it was published, so it stays so.
+	g := ghtest.New(t)
+	sdkRepos(g, "sdk-browser")
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.9", commitB, "2026-11-30T10:00:00Z"})
+	fileAt(g, "sdk-browser", "v0.1.9", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-browser", "v0.1.9", "go.mod", "")
+	c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{})})
+	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true}}}
+
+	got, err := c.sdks(context.Background(), prev, shipped())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReleases(t, got, "sdk-browser",
+		`0.1.9 2026-11-30T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`)
+}
+
 func TestSDKsNeedProtoCommit(t *testing.T) {
 	// A tag without protocol.json is placed by the proto commit its Makefile pins; without one,
 	// leo can't say which server it needs.

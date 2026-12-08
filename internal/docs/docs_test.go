@@ -428,6 +428,101 @@ func TestRunKeepsTheBranchDataWhenCollectionFails(t *testing.T) {
 	checkNotInOutput(t, out, "dry-run: leo#3: close")
 }
 
+func TestRunKeepsPinsWhenTheDataPathIsADirectory(t *testing.T) {
+	// leo.yaml names a directory of the docs: the collection fails, and the bumps still go out.
+	s := ghtest.New(t)
+	docsAt(s, "v0.3.1", androidPage("0.3.0"), propsPage("0.2.1", "0.1.0"))
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 200, `[{"type": "file", "name": "a.json", "path": "`+dataPath+`/a.json", "sha": "a"}]`)
+	dataAt(s, "leo/sdk-versions", nil)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 404, notFound)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, pinsAndDataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"src/data/compatibility.json at 11111111 is a directory",
+		"dry-run: docs: write 2 changed files on top of tree maintree",
+		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
+	)
+	checkNotInOutput(t, out, "Updates `src/data/compatibility.json`")
+}
+
+func TestRunKeepsTheBranchDataWhenMainsCantBeRead(t *testing.T) {
+	// GitHub fails to serve main's copy, so there's nothing to collect on top of or to compare
+	// with: the pull request keeps the branch's copy as it is, and the bump goes out beside it.
+	s := ghtest.New(t)
+	docsAt(s, "v0.3.1", androidPage("0.3.0"), propsPage("0.3.1", "0.1.0"))
+	branch := dataOf(t, "sdk-browser", "0.1.8", "0.1.9")
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 500, `{"message": "Server Error"}`)
+	dataAt(s, "leo/sdk-versions", branch)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[{"number": 7, "title": "Bump SDK versions in the docs", "user": {"login": "leo-the-pug[bot]"}}]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 200, `{"object": {"sha": "branchtip"}}`)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+props+"?ref=branchtip", 200, file(propsPage("0.3.1", "0.1.0")))
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+android+"?ref=branchtip", 200, file(androidPage("0.3.0")))
+	dataAt(s, "branchtip", branch)
+	s.REST("GET", "/repos/pug-sh/docs/compare/main...leo/sdk-versions", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, pinsAndDataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"500 Server Error",
+		"dry-run: docs: write 2 changed files on top of tree maintree",
+		`dry-run: docs#7: update to "Bump SDK versions in the docs"`,
+		"    | Updates `src/data/compatibility.json`, which the compatibility page reads:\n    | \n    | - changes I can't list, since I can't read this data\n",
+	)
+}
+
+func TestRunCollectsOnMainWhenLeosBranchCantBeRead(t *testing.T) {
+	// GitHub fails to serve the branch's copy, so the data is collected on top of main's, which
+	// reads again from the sources what the branch's copy had: nothing fails.
+	s := ghtest.New(t)
+	docsMain(s)
+	old := dataOf(t, "sdk-go", "0.0.1")
+	dataAt(s, tip, old)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref=leo/sdk-versions", 500, `{"message": "Server Error"}`)
+	sdkGo(s, "v0.0.1", "v0.0.2")
+	s.REST("GET", "/repos/pug-sh/sdk-go/contents/protocol.json?ref=v0.0.2", 200, file(protocol))
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[{"number": 7, "title": "Update SDK compatibility data in the docs", "user": {"login": "leo-the-pug[bot]"}}]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 200, `{"object": {"sha": "branchtip"}}`)
+	dataAt(s, "branchtip", old)
+	s.REST("GET", "/repos/pug-sh/docs/compare/main...leo/sdk-versions", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, dataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		"docs: collecting on main's copy, since I can't read leo/sdk-versions's:",
+		"dry-run: docs: force leo/sdk-versions to",
+		`dry-run: docs#7: update to "Update SDK compatibility data in the docs"`,
+		"    | - sdk-go 0.0.2\n",
+	)
+	checkNotInOutput(t, out, "Compatibility data collection failed")
+}
+
+func TestRunLeavesThePullRequestWhenNoCopyCanBeRead(t *testing.T) {
+	// GitHub serves neither copy, so nothing tells whether main has the data that #7 carries: it
+	// stays open.
+	s := ghtest.New(t)
+	docsMain(s)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 500, `{"message": "Server Error"}`)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref=leo/sdk-versions", 500, `{"message": "Server Error"}`)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[{"number": 7, "title": "Update SDK compatibility data in the docs", "user": {"login": "leo-the-pug[bot]"}}]`)
+	s.REST("GET", "/repos/pug-sh/docs/compare/main...leo/sdk-versions", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, dataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"read src/data/compatibility.json at 11111111",
+		"read src/data/compatibility.json at leo/sdk-",
+		"docs: I've left leo/sdk-versions as it is, since I can't tell which data it has",
+	)
+	checkNotInOutput(t, out, "dry-run: docs#7: close", "collecting on main's copy")
+}
+
 func TestRunSettlesWhenMainHasTheData(t *testing.T) {
 	// A run that collects also closes the issue about an earlier one that failed.
 	s := ghtest.New(t)
@@ -449,19 +544,22 @@ func TestRunSettlesWhenMainHasTheData(t *testing.T) {
 
 func TestRunRefusesDataInANewerFormat(t *testing.T) {
 	// A newer Leo wrote main's copy, which this one can't read, so it collects nothing and writes
-	// nothing over it.
-	s := ghtest.New(t)
-	docsMain(s)
-	dataAt(s, tip, []byte(`{"format": 2}`))
-	dataAt(s, "leo/sdk-versions", nil)
-	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
-	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
-	out := runWith(t, s, dataCfg, compat.Endpoints{})
-	checkOutput(t, out,
-		`dry-run: leo: open issue "Compatibility data collection failed"`,
-		"    | src/data/compatibility.json on main: compatibility data has format 2, and this leo reads only format 1\n",
-	)
-	checkNotInOutput(t, out, "dry-run: docs")
+	// nothing over it, even when Leo's branch has an older copy that it could collect on.
+	for _, branch := range [][]byte{nil, dataOf(t, "sdk-go", "0.0.1")} {
+		s := ghtest.New(t)
+		docsMain(s)
+		dataAt(s, tip, []byte(`{"format": 2}`))
+		dataAt(s, "leo/sdk-versions", branch)
+		sdkGo(s, "v0.0.1")
+		s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
+		s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+		out := runWith(t, s, dataCfg, compat.Endpoints{})
+		checkOutput(t, out,
+			`dry-run: leo: open issue "Compatibility data collection failed"`,
+			"    | src/data/compatibility.json on main: compatibility data has format 2, and this leo reads only format 1\n",
+		)
+		checkNotInOutput(t, out, "dry-run: docs")
+	}
 }
 
 func TestTextsCarryBumpsAndData(t *testing.T) {

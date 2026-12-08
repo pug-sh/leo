@@ -43,6 +43,9 @@ func (c *Collector) servers(ctx context.Context, prev []Server) ([]Server, error
 			continue
 		}
 		if i, ok := known[version]; ok {
+			if out[i].tag == "" {
+				out[i].tag = tag.Name
+			}
 			if !out[i].Shipped {
 				if out[i].Shipped, err = c.src.imageExists(ctx, version); err != nil {
 					return nil, err
@@ -63,7 +66,7 @@ func (c *Collector) servers(ctx context.Context, prev []Server) ([]Server, error
 
 // server reads a release pug tagged.
 func (c *Collector) server(ctx context.Context, tag gh.Tag, version string) (Server, error) {
-	s := Server{Version: version, Time: tag.Time}
+	s := Server{Version: version, Time: tag.Time, tag: tag.Name}
 	var err error
 	if s.Protocol, err = c.protocol(ctx, ServerRepo, tag.Name); err != nil {
 		return Server{}, err

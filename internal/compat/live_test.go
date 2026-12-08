@@ -12,7 +12,9 @@ import (
 
 // TestCollectAgainstGitHub collects the real data, writes it to the file LEO_LIVE_COMPAT names
 // and checks it against facts verified on 2026-12-08. It runs only when LEO_LIVE_COMPAT is set,
-// reading GitHub with the token in GH_TOKEN. Releases made since that day change its counts.
+// reading GitHub with the token in GH_TOKEN. A known proto commit's first server never changes,
+// so each is checked exactly. Every count is a floor, since a new release only raises the real
+// numbers: a count below it means the collection lost data.
 func TestCollectAgainstGitHub(t *testing.T) {
 	out := os.Getenv("LEO_LIVE_COMPAT")
 	if out == "" {
@@ -69,11 +71,8 @@ func TestCollectAgainstGitHub(t *testing.T) {
 			t.Errorf("proto commit %s: first server and how = %q, want %q", commit, got, w)
 		}
 	}
-	if len(firsts) != len(want) {
-		t.Errorf("%d distinct proto commits, want %d: %v", len(firsts), len(want), firsts)
-	}
-	if versions != 58 || published != 57 || tagged != 56 {
-		t.Errorf("SDK versions = %d, %d published, %d tagged; want 58, 57 and 56", versions, published, tagged)
+	if versions < 58 || published < 57 || tagged < 56 {
+		t.Errorf("SDK versions = %d, %d published, %d tagged; want at least 58, 57 and 56", versions, published, tagged)
 	}
 	flutter := map[string]Release{}
 	for _, r := range d.SDKs["sdk-flutter"] {
@@ -87,8 +86,8 @@ func TestCollectAgainstGitHub(t *testing.T) {
 			t.Errorf("sdk-flutter %s = %+v, want untagged and published", v, r)
 		}
 	}
-	if n := len(d.SDKs["sdk-go"]); n != 3 {
-		t.Errorf("sdk-go has %d releases, want 3", n)
+	if n := len(d.SDKs["sdk-go"]); n < 3 {
+		t.Errorf("sdk-go has %d releases, want at least 3", n)
 	}
 	for _, s := range d.Servers {
 		if compareVersions(s.Version, "0.0.69") <= 0 && !s.Shipped {
