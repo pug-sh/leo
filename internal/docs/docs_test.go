@@ -448,19 +448,22 @@ func TestRunSettlesWhenMainHasTheData(t *testing.T) {
 
 func TestRunRefusesDataInANewerFormat(t *testing.T) {
 	// A newer Leo wrote main's copy, which this one can't read, so it collects nothing and writes
-	// nothing over it.
-	s := ghtest.New(t)
-	docsMain(s)
-	dataAt(s, tip, []byte(`{"format": 2}`))
-	dataAt(s, "leo/sdk-versions", nil)
-	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
-	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
-	out := runWith(t, s, dataCfg, compat.Endpoints{})
-	checkOutput(t, out,
-		`dry-run: leo: open issue "Compatibility data collection failed"`,
-		"    | src/data/compatibility.json on main: compatibility data has format 2, and this leo reads only format 1\n",
-	)
-	checkNotInOutput(t, out, "dry-run: docs")
+	// nothing over it, even when Leo's branch has an older copy that it could collect on.
+	for _, branch := range [][]byte{nil, dataOf(t, "sdk-go", "0.0.1")} {
+		s := ghtest.New(t)
+		docsMain(s)
+		dataAt(s, tip, []byte(`{"format": 2}`))
+		dataAt(s, "leo/sdk-versions", branch)
+		sdkGo(s, "v0.0.1")
+		s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
+		s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+		out := runWith(t, s, dataCfg, compat.Endpoints{})
+		checkOutput(t, out,
+			`dry-run: leo: open issue "Compatibility data collection failed"`,
+			"    | src/data/compatibility.json on main: compatibility data has format 2, and this leo reads only format 1\n",
+		)
+		checkNotInOutput(t, out, "dry-run: docs")
+	}
 }
 
 func TestTextsCarryBumpsAndData(t *testing.T) {

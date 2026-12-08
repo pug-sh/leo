@@ -164,6 +164,15 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	if err != nil {
 		return nil, err
 	}
+	// A copy on main in a format this leo doesn't read, a newer leo's, stays as it is whatever Leo's
+	// branch has: collecting on the branch's copy would put an older format over it.
+	if d.onMain {
+		var format *compat.FormatError
+		if _, err := compat.Parse(d.main); errors.As(err, &format) {
+			d.err = fmt.Errorf("%s on %s: %w", d.path, base, err)
+			return d, nil
+		}
+	}
 	prev, from := d.main, base
 	if onBranch {
 		prev, from = branch, syncBranch

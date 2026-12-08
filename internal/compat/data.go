@@ -72,6 +72,14 @@ type BuiltFrom struct {
 	PugCommit string `json:"pug_commit,omitempty"`
 }
 
+// FormatError is Parse's error for data in a format this leo doesn't read, such as one that a
+// newer leo wrote.
+type FormatError struct{ Format int }
+
+func (e *FormatError) Error() string {
+	return fmt.Sprintf("compatibility data has format %d, and this leo reads only format %d", e.Format, Format)
+}
+
 // Parse reads the data file. No file, nil, gives the empty data a first run starts from.
 func Parse(data []byte) (*Data, error) {
 	d := Data{Format: Format}
@@ -81,7 +89,7 @@ func Parse(data []byte) (*Data, error) {
 			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
 		if d.Format != Format {
-			return nil, fmt.Errorf("compatibility data has format %d, and this leo reads only format %d", d.Format, Format)
+			return nil, &FormatError{Format: d.Format}
 		}
 	}
 	if d.BeforeProtocol == nil {
