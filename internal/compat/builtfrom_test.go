@@ -48,16 +48,16 @@ func bsrRoute(createTime, sourceControlURL string, calls *atomic.Int32) route {
 	}
 }
 
-// pugCommitRoutes has the fake GitHub date pugCommit and answer, for v0.0.65, compare status.
+// pugCommitRoutes has the fake GitHub compare pugCommit with pug's tags: v0.0.64, from before
+// it, doesn't contain it, and v0.0.65 answers status.
 func pugCommitRoutes(g *ghtest.Server, status string) {
-	g.REST("GET", "/repos/pug-sh/pug/commits/"+pugCommit, 200, `{"sha": "`+pugCommit+`", "commit": {
-	  "author": {"date": "2026-11-25T14:00:00Z"}, "committer": {"date": "2026-11-25T15:00:00Z"}}}`)
+	g.REST("GET", "/repos/pug-sh/pug/compare/"+pugCommit+"...v0.0.64", 200, `{"status": "behind"}`)
 	g.REST("GET", "/repos/pug-sh/pug/compare/"+pugCommit+"...v0.0.65", 200, `{"status": "`+status+`"}`)
 }
 
 func TestBuiltFromSource(t *testing.T) {
-	// 0.0.64 is older than the commit, so only v0.0.65 is compared: a compare with any other tag
-	// would be an unexpected request.
+	// v0.0.64 doesn't contain the commit and v0.0.65 does, so 0.0.66 isn't compared: a compare
+	// with it would be an unexpected request.
 	g := ghtest.New(t)
 	pugCommitRoutes(g, "ahead")
 	var calls atomic.Int32
@@ -74,6 +74,23 @@ func TestBuiltFromSource(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("Buf was asked %d times for one commit, want once", n)
+	}
+}
+
+func TestBuiltFromAsksEveryShippedServer(t *testing.T) {
+	// v0.0.64 is dated before pugCommit, as a lightweight tag on a commit dated before its parent
+	// would be, and still contains it: a date can't rule a server out.
+	g := ghtest.New(t)
+	pugCommitRoutes(g, "ahead")
+	g.REST("GET", "/repos/pug-sh/pug/compare/"+pugCommit+"...v0.0.64", 200, `{"status": "ahead"}`)
+	c := newTestCollector(t, g, nil, map[string]route{
+		getCommits: bsrRoute("2026-11-25T15:10:00Z", "https://github.com/pug-sh/pug/commit/"+pugCommit, nil),
+	})
+
+	got, err := c.builtFrom(context.Background(), protoCommit, shipped())
+	want := BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, FirstServer: "0.0.64", How: "source"}
+	if err != nil || got == nil || *got != want {
+		t.Errorf("builtFrom = %+v, %v; want %+v", got, err, want)
 	}
 }
 

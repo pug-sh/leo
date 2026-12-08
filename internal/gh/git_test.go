@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/pug-sh/leo/internal/gh"
 	"github.com/pug-sh/leo/internal/gh/ghtest"
@@ -87,16 +86,5 @@ func TestTreeListsRecursively(t *testing.T) {
 	c, _ = s.Client(true)
 	if got, err := c.Tree(context.Background(), "pug", "abc"); err == nil {
 		t.Errorf("Tree of a truncated listing = %+v, nil", got)
-	}
-}
-
-func TestCommitTime(t *testing.T) {
-	s := ghtest.New(t)
-	s.REST("GET", "/repos/pug-sh/pug/commits/abc", 200, `{"sha": "abc", "commit": {
-	  "author": {"date": "2026-11-25T14:00:00Z"}, "committer": {"date": "2026-11-25T15:00:00Z"}}}`)
-	c, _ := s.Client(true)
-	got, err := c.CommitTime(context.Background(), "pug", "abc")
-	if want := time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC); err != nil || !got.Equal(want) {
-		t.Errorf("CommitTime = %v, %v; want %v", got, err, want)
 	}
 }
