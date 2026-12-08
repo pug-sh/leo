@@ -29,9 +29,9 @@ func at(s string) time.Time {
 // before it, then 0.0.65 and 0.0.66.
 func shipped() []Server {
 	return []Server{
-		{Version: "0.0.64", Time: at("2026-11-24T10:00:00Z"), Shipped: true},
-		{Version: "0.0.65", Time: at("2026-11-25T20:50:00Z"), Shipped: true},
-		{Version: "0.0.66", Time: at("2026-11-26T08:40:00Z"), Shipped: true},
+		{Version: "0.0.64", Time: at("2026-11-24T10:00:00Z"), Shipped: true, tag: "v0.0.64"},
+		{Version: "0.0.65", Time: at("2026-11-25T20:50:00Z"), Shipped: true, tag: "v0.0.65"},
+		{Version: "0.0.66", Time: at("2026-11-26T08:40:00Z"), Shipped: true, tag: "v0.0.66"},
 	}
 }
 
@@ -91,6 +91,31 @@ func TestBuiltFromAsksEveryShippedServer(t *testing.T) {
 	want := BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, FirstServer: "0.0.64", How: "source"}
 	if err != nil || got == nil || *got != want {
 		t.Errorf("builtFrom = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestBuiltFromComparesTheTagPugMade(t *testing.T) {
+	// pug tagged 0.0.65 without a v, which releaseVersion takes as well, so the compare names the
+	// tag as it is, whether the release is new to the data or in it already.
+	for _, prev := range [][]Server{nil, {{Version: "0.0.65", Time: at("2026-11-25T20:50:00Z"), Shipped: true}}} {
+		g := ghtest.New(t)
+		tagsQuery(g, "pug", fakeTag{"0.0.65", commitA, "2026-11-25T20:50:00Z"})
+		g.REST("GET", "/repos/pug-sh/pug/contents/protocol.json?ref=0.0.65", 404, notFound)
+		g.REST("GET", "/repos/pug-sh/pug/contents/testdata?ref=0.0.65", 404, notFound)
+		g.REST("GET", "/repos/pug-sh/pug/compare/"+pugCommit+"...0.0.65", 200, `{"status": "ahead"}`)
+		routes := imageRoutes(map[string]int{"0.0.65": 200})
+		routes[getCommits] = bsrRoute("2026-11-25T15:10:00Z", "https://github.com/pug-sh/pug/commit/"+pugCommit, nil)
+		c := newTestCollector(t, g, nil, routes)
+
+		servers, err := c.servers(context.Background(), prev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.builtFrom(context.Background(), protoCommit, servers)
+		want := BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, FirstServer: "0.0.65", How: "source"}
+		if err != nil || got == nil || *got != want {
+			t.Errorf("builtFrom from %d known servers = %+v, %v; want %+v", len(prev), got, err, want)
+		}
 	}
 }
 

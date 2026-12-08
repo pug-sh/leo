@@ -46,10 +46,11 @@ func (c *Collector) builtFrom(ctx context.Context, protoCommit string, servers [
 		}
 		b.PugCommit, b.How = pug, "source"
 		for _, s := range servers {
-			if !s.Shipped {
+			// A server whose tag is gone can't be compared, so nothing shows it has the commit.
+			if !s.Shipped || s.tag == "" {
 				continue
 			}
-			has, err := c.gh.OnBranch(ctx, ServerRepo, pug, "v"+s.Version)
+			has, err := c.gh.OnBranch(ctx, ServerRepo, pug, s.tag)
 			if err != nil {
 				return nil, err
 			}

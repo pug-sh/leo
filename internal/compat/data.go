@@ -42,6 +42,9 @@ type Server struct {
 	Tested  []string  `json:"tested"`
 	Time    time.Time `json:"time"`
 	Version string    `json:"version"`
+	// tag is the release's tag as this run listed it, with or without its v, for builtFrom to
+	// compare with. The file doesn't keep it, and it's "" while the tag is gone.
+	tag string
 }
 
 // Release is a release of an SDK: a tag, a published version, or both.
