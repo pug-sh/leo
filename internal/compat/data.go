@@ -162,10 +162,11 @@ func compareCaptures(a, b string) int {
 var releaseTag = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
 
 // releaseVersion returns the version a release tag or a published version names, without its v.
-// Anything else, a prerelease included, is not a release.
+// Anything else, a prerelease or a number with a leading zero included, is not a release, as for
+// release.Version.
 func releaseVersion(tag string) (string, bool) {
 	m := releaseTag.FindStringSubmatch(tag)
-	if m == nil {
+	if m == nil || !semver.IsValid("v"+m[1]) {
 		return "", false
 	}
 	return m[1], true
