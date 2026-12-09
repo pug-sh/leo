@@ -347,7 +347,7 @@ func TestRejects(t *testing.T) {
 		{art{id: 20, name: "sdk-capture-sdk-browser-01.2.0", event: "push", branch: "v01.2.0", sha: tagged},
 			"`01.2.0` isn't a release version (X.Y.Z)"},
 		{art{id: 19, name: hostile, event: "push", branch: "v1.0", sha: tagged},
-			"`\"1.0\\x60<​!-- leo:captures-failed x -->\"` isn't a release version (X.Y.Z)"},
+			"`\"1.0\\x60<\u200b!-- leo:captures-failed x -->\"` isn't a release version (X.Y.Z)"},
 		{art{id: 18, name: "sdk-capture-sdk-browser-0.1.8", event: "workflow_dispatch", branch: "main", sha: moved, files: captureFiles("sdk-browser", "0.1.8")},
 			"it backfills 0.1.8, which has no release tag in sdk-browser"},
 		{art{id: 17, name: v020, event: "push", branch: "v0.2.0", sha: tagged, fork: true, files: good}, "it came from a fork's run"},
