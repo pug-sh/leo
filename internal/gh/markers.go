@@ -8,17 +8,18 @@ import (
 // Leo finds its own issues and comments by these hidden markers, and only trusts them on what it
 // authored, since anyone can paste one into a public issue.
 const (
-	MarkerSecurity      = "leo:security"
-	MarkerRelease       = "leo:release"
-	MarkerProtos        = "leo:protos"
-	MarkerProtosFailed  = "leo:protos-failed"
-	MarkerProtosLocked  = "leo:protos-locked"
-	MarkerDevicesFailed = "leo:devices-failed"
-	MarkerDevicesLocked = "leo:devices-locked"
-	MarkerDoctor        = "leo:doctor"
-	MarkerDocsFailed    = "leo:docs-failed"
-	MarkerDocsLocked    = "leo:docs-locked"
-	MarkerCompatFailed  = "leo:compat-failed"
+	MarkerSecurity       = "leo:security"
+	MarkerRelease        = "leo:release"
+	MarkerProtos         = "leo:protos"
+	MarkerProtosFailed   = "leo:protos-failed"
+	MarkerProtosLocked   = "leo:protos-locked"
+	MarkerDevicesFailed  = "leo:devices-failed"
+	MarkerDevicesLocked  = "leo:devices-locked"
+	MarkerDoctor         = "leo:doctor"
+	MarkerDocsFailed     = "leo:docs-failed"
+	MarkerDocsLocked     = "leo:docs-locked"
+	MarkerCompatFailed   = "leo:compat-failed"
+	MarkerCapturesFailed = "leo:captures-failed"
 )
 
 func Marker(name string, args ...string) string {

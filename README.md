@@ -2,7 +2,7 @@
 
 <img src="assets/leo.jpg" alt="Leo the pug" width="160" align="right">
 
-Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, and the SDK versions and compatibility data in the docs.
+Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, the SDK versions and compatibility data in the docs, and each SDK release's capture for pug's compatibility check.
 
 Leo never merges anything, and it only edits what it created (its issues, pull requests and comments) plus Inbox items. It covers the public repos in pug-sh that aren't archived or forks, and for `leo docs`, the private docs repo. Every run recomputes from GitHub, so a rerun or a missed run does no harm. The one exception is the compatibility data, which keeps what it learned about each release tag, since tags don't change: a tag already in the data file isn't read again.
 
@@ -15,6 +15,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 | `leo release` | every 15 minutes | Keeps one reminder per repo of the changes on main that ship but aren't released, once the oldest is a day old, with a draft of the release notes. Closes it when a release covers main. |
 | `leo docs` | every 15 minutes | Keeps one pull request in pug-sh/docs that moves its install snippets and examples to each SDK's latest release, and updates `src/data/compatibility.json`, the data its compatibility page reads. Closes it once the docs' main has them. |
 | `leo doctor` | every 15 minutes | Keeps one "Repo hygiene" issue in this repo listing what the public repos lack: the `pug-sdk` topic on an `sdk-` repo, a `dependabot.yml` that updates each ecosystem monthly with its minor and patch updates grouped, the OSV-Scanner workflow, and Dependabot alerts and security updates. It closes the issue once nothing's left. |
+| `leo captures` | every 15 minutes | Carries the capture each SDK release's check keeps into pug, as an `Add <sdk> <version> capture` pull request labeled `sdk-capture`, until pug's main has it. Keeps one `SDK capture import failed` issue in pug while it rejects an artifact. |
 | `leo protos plan` | from pug's buf-ci, daily | Lists the SDKs whose `proto/` differs from `buf.build/pugsh/pug:main`. |
 | `leo protos sync` | per drifted SDK | Pushes the SDK's codegen to `leo/sync-protos` and opens or updates a `Sync protos to <commit>` pull request. |
 | `leo devices` | weekly | Pushes pug's device-name tables, regenerated from Google's list and AppleDB, to `leo/device-names` and opens or updates a `Sync device names` pull request. Closes it once main has the same tables. |
@@ -22,7 +23,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 
 Every command takes `--dry-run`, which prints each write instead of making it, and the text of every issue and pull request it would open. The token comes from `GH_TOKEN`.
 
-If a person closes one of Leo's issues, Leo leaves it closed. It opens a new one only when something changes after the close: a shipped commit for a release reminder, a new alert for an advisory, or a new pug commit for a sync failure.
+If a person closes one of Leo's issues, Leo leaves it closed. It opens a new one only when something changes after the close: a shipped commit for a release reminder, a new alert for an advisory, a new pug commit for a sync failure, or another rejected artifact for a capture import.
 
 ## Inbox
 
@@ -91,6 +92,16 @@ Leo compares tables without their comments, because a branch's Apple table names
 
 The pull request names the lists' versions from the two lines the generator prints, `Google's list of <Last-Modified date>: <n> models` and `AppleDB at <commit>: <n> identifiers`. When the generate job fails or hits its time limit, or Leo can't push the tables, Leo opens a `Device names sync failed` issue in pug, and closes it after the next good run. The pull request and the issue land on Inbox as Kind PR and Issue, at Normal priority, since a stale table isn't urgent.
 
+## SDK captures
+
+Each SDK's release check keeps what the release sends a pug server as a workflow artifact, `sdk-capture-<sdk>-<version>`, when it passed on a release tag or as a backfill. `leo captures` carries each into pug as `testdata/sdk-captures/<sdk>/<version>/`, where pug's SDK compatibility check replays it against every change. It downloads the artifacts with the App's Actions permission.
+
+For each release, Leo carries the newest artifact that passes, unless pug's main has the release's directory, or a pull request from `leo/capture-<sdk>-<version>` is open or was closed: someone closed it, or it merged and the capture left main later, as a retired major's captures do. It commits the files on top of main through the API, so the commit is signed, and opens an `Add <sdk> <version> capture` pull request labeled `sdk-capture`. A person merges it once pug's checks pass. A pug release stops at `pending-captures` while such a pull request is open, unless it's also labeled `capture-deferred`, so Leo puts `sdk-capture` back on its own pull request when it's missing.
+
+The pull request's CI runs with pug's secrets, so Leo takes an artifact only from the SDK repo's own run: a push of the release's tag, `v<version>` or `<version>` as sdk-ios tags, at the tag's commit, or a backfill, a `workflow_dispatch` run on any branch for a release that has a tag. The zip, and the files in it, stay under 1 MiB, as pug requires of a capture. It holds exactly `capture.json`, naming the SDK and version, `descriptors.binpb.gz` and `readable.json`, or for sdk-react-native only `bundles.json`, naming the sdk-android and sdk-ios releases it bundles. Leo keeps one `SDK capture import failed` issue in pug listing each artifact it rejected, its run and why, and any API error, and closes it once a run rejects nothing and fails nowhere. What it quotes from an artifact or a run can't pass for markdown or for Leo's markers.
+
+Artifacts expire after 90 days. If Leo was down longer than that after a release, run the SDK's check again by hand, with `workflow_dispatch` and the version, and Leo carries the new artifact. That's also how an older release's capture gets into pug.
+
 ## leo.yaml
 
 Per-repo overrides:
@@ -110,7 +121,7 @@ At the top level, `compatibility` turns the compatibility data on for `leo docs`
 | File | Runs on | Does |
 |---|---|---|
 | `ci.yml` | push and pull request | `go vet`, `go test ./...` and a gofmt check |
-| `inbox.yml` | every 15 minutes, or by hand | `leo security`, `leo release`, `leo docs`, `leo doctor` and `leo inbox`, never two runs at once. Run it by hand with "setup" checked to run `leo setup` first. |
+| `inbox.yml` | every 15 minutes, or by hand | `leo security`, `leo release`, `leo docs`, `leo doctor`, `leo captures` and `leo inbox`, never two runs at once. Run it by hand with "setup" checked to run `leo setup` first. |
 | `protos.yml` | pug's buf-ci, daily, or by hand | `leo protos plan`, then `sync.yml` for each drifted SDK. A newer run cancels an older one. |
 | `sync.yml` | calls from `protos.yml` | the codegen and push jobs for one SDK |
 | `devices.yml` | weekly, or by hand | the generate and push jobs for pug's device names |

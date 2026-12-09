@@ -33,6 +33,7 @@ type restRoute struct {
 type response struct {
 	status int
 	body   string
+	header http.Header
 }
 
 type graphqlRoute struct {
@@ -52,6 +53,20 @@ func New(t *testing.T) *Server {
 // REST answers method and path with status and body. A path without a query answers any query;
 // one with a query answers only requests that have its parameters, ahead of one without.
 func (s *Server) REST(method, path string, status int, body string) {
+	s.add(method, path, response{status: status, body: body})
+}
+
+// Redirect answers GET path with a 302 to location, as GitHub answers an artifact's download.
+func (s *Server) Redirect(path, location string) {
+	s.add("GET", path, response{status: http.StatusFound, header: http.Header{"Location": {location}}})
+}
+
+// URL is the server's root, for a location that leads back to it.
+func (s *Server) URL() string {
+	return s.srv.URL
+}
+
+func (s *Server) add(method, path string, resp response) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	path, rawQuery, _ := strings.Cut(path, "?")
@@ -61,7 +76,7 @@ func (s *Server) REST(method, path string, status int, body string) {
 	}
 	key := method + " " + path
 	routes := slices.DeleteFunc(s.rest[key], func(r restRoute) bool { return r.query.Encode() == query.Encode() })
-	s.rest[key] = append(routes, restRoute{query, response{status, body}})
+	s.rest[key] = append(routes, restRoute{query, resp})
 }
 
 func (s *Server) route(r *http.Request) (response, bool) {
@@ -125,6 +140,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 		return
+	}
+	for k, v := range resp.header {
+		w.Header()[k] = v
 	}
 	w.WriteHeader(resp.status)
 	io.WriteString(w, resp.body)

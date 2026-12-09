@@ -105,6 +105,36 @@ func TestPublishKeepsSomeoneElsesPullRequest(t *testing.T) {
 	}
 }
 
+// A pull request Leo opens gets the update's labels; one already open keeps its own.
+func TestPublishLabelsTheNewPullRequest(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		pr   *gh.PR
+		want string
+	}{
+		{"a new pull request", nil, "dry-run: sdk-a: add label sdk-capture to the new pull request"},
+		{"Leo's open one", &gh.PR{Number: 7, Author: gh.BotLogin, Title: "Sync", Body: "Synced."}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := ghtest.New(t)
+			s.REST("GET", "/repos/pug-sh/sdk-a/compare/base...main", 200, `{"status": "ahead"}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/base", 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
+			c, out := s.Client(true)
+			u := Update{
+				Parent: "base", Changes: []gh.Change{{Path: "a.txt", Mode: "100644", Content: []byte("a\n")}},
+				Message: "Sync", Title: "Sync", Body: "Synced.", Tip: "tip", PR: tt.pr, Labels: []string{"sdk-capture"},
+			}
+			if err := branch.Publish(context.Background(), c, u); err != nil {
+				t.Fatal(err)
+			}
+			labeled := strings.Contains(out.String(), "add label")
+			if tt.want == "" && labeled || tt.want != "" && !strings.Contains(out.String(), tt.want) {
+				t.Errorf("output:\n%s\nwant %q", out, tt.want)
+			}
+		})
+	}
+}
+
 // Replacing a branch past workflow changes deletes it, which would close someone else's pull
 // request, so the server has no answer for the delete.
 func TestPublishWontReplaceSomeoneElsesPullRequest(t *testing.T) {

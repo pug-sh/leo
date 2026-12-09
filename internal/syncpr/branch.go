@@ -29,6 +29,8 @@ type Update struct {
 	// Tip is the branch's commit, or "" if it doesn't exist, and PR its open pull request.
 	Tip string
 	PR  *gh.PR
+	// Labels go on the pull request Publish opens; one already open keeps its own.
+	Labels []string
 }
 
 // Publish commits the update on top of its parent, points the branch at the commit, and opens or
@@ -80,20 +82,28 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 	if err != nil {
 		return err
 	}
-	return b.ensurePR(ctx, c, pr, u.Title, u.Body, replaced)
+	return b.ensurePR(ctx, c, pr, u, replaced)
 }
 
-func (b Branch) ensurePR(ctx context.Context, c *gh.Client, pr *gh.PR, title, body string, replaced int) error {
+func (b Branch) ensurePR(ctx context.Context, c *gh.Client, pr *gh.PR, u Update, replaced int) error {
 	if pr != nil {
 		// Someone else may open the pull request from Leo's branch, and Leo edits only its own.
-		if pr.Author != gh.BotLogin || pr.Title == title && pr.Body == body {
+		if pr.Author != gh.BotLogin || pr.Title == u.Title && pr.Body == u.Body {
 			return nil
 		}
-		return c.EditPR(ctx, b.Repo, pr.Number, title, body)
+		return c.EditPR(ctx, b.Repo, pr.Number, u.Title, u.Body)
 	}
-	number, err := c.CreatePR(ctx, b.Repo, title, body, b.Name, b.Base)
-	if err != nil || replaced == 0 {
+	number, err := c.CreatePR(ctx, b.Repo, u.Title, u.Body, b.Name, b.Base)
+	if err != nil {
 		return err
+	}
+	if len(u.Labels) > 0 {
+		if err := c.AddLabels(ctx, b.Repo, number, u.Labels...); err != nil {
+			return err
+		}
+	}
+	if replaced == 0 {
+		return nil
 	}
 	successor := fmt.Sprintf("#%d", number)
 	if number == 0 {

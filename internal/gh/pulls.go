@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -16,9 +17,14 @@ type PR struct {
 	Author  string
 	HeadRef string
 	HeadSHA string
+	Labels  []string
 }
 
 func toPR(pr *github.PullRequest) PR {
+	var labels []string
+	for _, l := range pr.Labels {
+		labels = append(labels, l.GetName())
+	}
 	return PR{
 		Number:  pr.GetNumber(),
 		Title:   pr.GetTitle(),
@@ -27,6 +33,7 @@ func toPR(pr *github.PullRequest) PR {
 		Author:  pr.GetUser().GetLogin(),
 		HeadRef: pr.GetHead().GetRef(),
 		HeadSHA: pr.GetHead().GetSHA(),
+		Labels:  labels,
 	}
 }
 
@@ -111,6 +118,29 @@ func (c *Client) EditPR(ctx context.Context, repo string, number int, title, bod
 	}
 	if _, _, err := c.rest.PullRequests.Edit(ctx, Org, repo, number, &github.PullRequest{Title: &title, Body: &body}); err != nil {
 		return fmt.Errorf("%s#%d: update: %w", repo, number, err)
+	}
+	return nil
+}
+
+// AddLabels adds labels to an issue or pull request. Number 0 is the pull request a dry run
+// would have opened.
+func (c *Client) AddLabels(ctx context.Context, repo string, number int, labels ...string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	what := "label " + labels[0]
+	if len(labels) > 1 {
+		what = "labels " + strings.Join(labels, ", ")
+	}
+	where := fmt.Sprintf("%s#%d: add %s", repo, number, what)
+	if number == 0 {
+		where = fmt.Sprintf("%s: add %s to the new pull request", repo, what)
+	}
+	if !c.write("%s", where) {
+		return nil
+	}
+	if _, _, err := c.rest.Issues.AddLabelsToIssue(ctx, Org, repo, number, labels); err != nil {
+		return fmt.Errorf("%s#%d: add %s: %w", repo, number, what, err)
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pug-sh/leo/internal/captures"
 	"github.com/pug-sh/leo/internal/compat"
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/devices"
@@ -36,6 +37,7 @@ commands:
   protos plan   list the SDKs whose proto/ differs from pug's protos
   protos sync   push one SDK's codegen diff as a pull request
   devices       push pug's regenerated device-name tables as a pull request
+  captures      carry the captures SDK release checks keep into pug, a pull request per release
 
 Every command takes --dry-run, which prints each write instead of making it.
 The token comes from GH_TOKEN. Run leo <command> -h for a command's flags.`
@@ -131,6 +133,17 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return docs.Run(ctx, c, cfg, compat.Production, runURL())
+
+	case "captures":
+		c, err := parse()
+		if err != nil {
+			return err
+		}
+		sdks, err := captures.SDKRepos(ctx, c)
+		if err != nil {
+			return err
+		}
+		return captures.Run(ctx, c, sdks, runURL())
 
 	case "doctor":
 		c, err := parse()
