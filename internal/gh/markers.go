@@ -20,6 +20,8 @@ const (
 	MarkerDocsLocked     = "leo:docs-locked"
 	MarkerCompatFailed   = "leo:compat-failed"
 	MarkerCapturesFailed = "leo:captures-failed"
+	MarkerCapture        = "leo:capture"
+	MarkerCaptureLocked  = "leo:capture-locked"
 )
 
 func Marker(name string, args ...string) string {

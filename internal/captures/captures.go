@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,12 +69,12 @@ func SDKRepos(ctx context.Context, c *gh.Client) ([]string, error) {
 	return sdks, nil
 }
 
-// Run looks at the SDK repos' capture artifacts and opens a pull request in pug for each release
-// whose capture pug's main doesn't have and no pull request carries or carried. It carries the
-// release's newest artifact that passes: one that a push of the release's tag or a backfill made
-// in the SDK repo itself, holding the release's capture and nothing else. The artifacts it
-// rejects and the API errors go in one issue in pug, which it closes once a run rejects nothing
-// and fails nowhere. It returns the API errors.
+// Run looks at the SDK repos' capture artifacts and keeps a pull request in pug for each release
+// whose capture pug's main doesn't have, carrying the release's newest artifact that passes: one
+// that a push of the release's tag or a backfill made in the SDK repo itself, holding the
+// release's capture and nothing else. Once that pull request closes, only a newer artifact brings
+// the release back. The artifacts it rejects and the API errors go in one issue in pug, which it
+// closes once a run rejects nothing and fails nowhere. It returns the API errors.
 func Run(ctx context.Context, c *gh.Client, sdkRepos []string, runURL string) error {
 	j := &job{c: c, tags: map[string]map[string]string{}}
 	j.look(ctx, sdkRepos)
@@ -140,7 +141,7 @@ func (j *job) look(ctx context.Context, sdkRepos []string) {
 }
 
 // carry carries the capture of the release that artifacts, all called name, are for: the newest
-// that passes, unless the release is to be left alone.
+// that passes, of those newer than what was decided on.
 func (j *job) carry(ctx context.Context, sdk, name string, arts []gh.Artifact) error {
 	version, ok := strings.CutPrefix(name, gh.CapturePrefix+sdk+"-")
 	if !ok {
@@ -152,8 +153,16 @@ func (j *job) carry(ctx context.Context, sdk, name string, arts []gh.Artifact) e
 		return nil
 	}
 	r := rel{sdk: sdk, version: version}
-	if skip, err := j.skip(ctx, r); err != nil || skip {
+	open, upTo, left, err := j.decided(ctx, r)
+	if err != nil {
 		return err
+	}
+	// What was decided stays decided: only a newer artifact, such as a backfill after a capture
+	// bug, is looked at.
+	arts = slices.DeleteFunc(arts, func(a gh.Artifact) bool { return a.ID <= upTo })
+	if len(arts) == 0 {
+		j.c.Logf("%s", left)
+		return nil
 	}
 	for _, a := range arts {
 		tag, why, err := j.origin(ctx, r, a)
@@ -170,45 +179,63 @@ func (j *job) carry(ctx context.Context, sdk, name string, arts []gh.Artifact) e
 			j.reject(sdk, []gh.Artifact{a}, why)
 			continue
 		}
-		return j.publish(ctx, r, a, tag, files)
+		return j.publish(ctx, r, a, tag, files, open)
 	}
 	return nil
 }
 
-// skip reports whether to leave the release alone: pug's main has its capture, or an open pull
-// request carries it, or a closed one did. Someone closed that one, or it merged and the capture
-// left main again, as a retired major's captures do.
-func (j *job) skip(ctx context.Context, r rel) (bool, error) {
+// decided reads what pug has or had of the release. It returns the release's open pull request,
+// the newest artifact already decided on, and what to log when no artifact is newer. pug's main
+// having the release decides every artifact, as does a pull request that isn't Leo's or doesn't
+// say which artifact it carries. Otherwise Leo's pull request, open or the last one closed, decided
+// the artifact it carried and older ones: one a person closed refused that capture, and one that
+// merged carried it, until the capture left main again, as a retired major's captures do.
+func (j *job) decided(ctx context.Context, r rel) (open *gh.PR, upTo int64, left string, err error) {
 	dir, err := j.c.DirSHA(ctx, Repo, j.main, r.dir())
 	if err != nil {
-		return false, err
+		return nil, 0, "", err
 	}
 	if dir != "" {
-		j.c.Logf("%s: %s already has %s's capture", Repo, Base, r)
-		return true, nil
+		return nil, math.MaxInt64, fmt.Sprintf("%s: %s already has %s's capture", Repo, Base, r), nil
 	}
-	pr, err := j.c.OpenPR(ctx, Repo, r.branch())
+	open, err = j.c.OpenPR(ctx, Repo, r.branch())
 	if err != nil {
-		return false, err
+		return nil, 0, "", err
 	}
-	if pr != nil {
-		j.c.Logf("%s: #%d already carries %s's capture", Repo, pr.Number, r)
+	if open != nil {
 		// The label is what holds a server release back, so it goes back on if it's gone.
-		if pr.Author == gh.BotLogin && !slices.Contains(pr.Labels, Label) {
-			return true, j.c.AddLabels(ctx, Repo, pr.Number, Label)
+		if open.Author == gh.BotLogin && !slices.Contains(open.Labels, Label) {
+			if err := j.c.AddLabels(ctx, Repo, open.Number, Label); err != nil {
+				return nil, 0, "", err
+			}
 		}
-		return true, nil
+		return open, carried(open), fmt.Sprintf("%s: #%d already carries %s's capture", Repo, open.Number, r), nil
 	}
 	closed, merged, err := j.c.LastClosedPR(ctx, Repo, r.branch())
 	if err != nil || closed == nil {
-		return false, err
+		return nil, 0, "", err
 	}
 	if merged {
-		j.c.Logf("%s: #%d carried %s's capture, and %s no longer has it, so I've left it out", Repo, closed.Number, r, Base)
-	} else {
-		j.c.Logf("%s: someone closed #%d, %s's capture, so I've left it out", Repo, closed.Number, r)
+		return nil, carried(closed), fmt.Sprintf("%s: #%d carried %s's capture, and %s no longer has it, so I've left it out", Repo, closed.Number, r, Base), nil
 	}
-	return true, nil
+	return nil, carried(closed), fmt.Sprintf("%s: someone closed #%d, %s's capture, so I've left it out", Repo, closed.Number, r), nil
+}
+
+// carried is the artifact a pull request's body says it carries, or math.MaxInt64, every
+// artifact, for a pull request that isn't Leo's or whose body doesn't say.
+func carried(pr *gh.PR) int64 {
+	if pr.Author != gh.BotLogin {
+		return math.MaxInt64
+	}
+	args, _ := gh.ParseMarker(pr.Body, gh.MarkerCapture)
+	if len(args) != 1 {
+		return math.MaxInt64
+	}
+	id, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil || id <= 0 {
+		return math.MaxInt64
+	}
+	return id
 }
 
 // origin checks that the SDK repo's own release run made the artifact: a push of the release's
@@ -374,19 +401,30 @@ func bundles(b []byte) bool {
 	return releaseVersion.MatchString(versions["sdk-android"]) && releaseVersion.MatchString(versions["sdk-ios"])
 }
 
-// publish opens the release's pull request: its files, on a branch of their own off pug's main,
-// labeled sdk-capture. GitHub signs the commit, since Leo makes it through the API.
-func (j *job) publish(ctx context.Context, r rel, a gh.Artifact, tag string, files map[string][]byte) error {
+// publish carries the artifact's capture: its files, on the release's branch off pug's main, in
+// the pull request open from it, or in a new one labeled sdk-capture. GitHub signs the commit,
+// since Leo makes it through the API. A branch someone else has committed to stays as it is, since
+// they may have fixed the capture by hand: Leo says so on its pull request instead.
+func (j *job) publish(ctx context.Context, r rel, a gh.Artifact, tag string, files map[string][]byte, open *gh.PR) error {
+	b := syncpr.Branch{Repo: Repo, Name: r.branch(), Base: Base}
 	tip, err := j.c.Branch(ctx, Repo, r.branch())
 	if err != nil {
 		return err
+	}
+	if tip != "" {
+		others, err := j.c.CommitsByOthers(ctx, Repo, Base, r.branch())
+		if err != nil {
+			return err
+		}
+		if others {
+			return b.LeaveAlone(ctx, j.c, open, gh.MarkerCaptureLocked, strconv.FormatInt(a.ID, 10), lockedComment(r, a))
+		}
 	}
 	var changes []gh.Change
 	for _, name := range r.files() {
 		changes = append(changes, gh.Change{Path: r.dir() + "/" + name, Mode: "100644", Content: files[name]})
 	}
 	title := fmt.Sprintf("Add %s %s capture", r.sdk, r.version)
-	b := syncpr.Branch{Repo: Repo, Name: r.branch(), Base: Base}
 	return b.Publish(ctx, j.c, syncpr.Update{
 		Parent:  j.main,
 		Changes: changes,
@@ -394,8 +432,14 @@ func (j *job) publish(ctx context.Context, r rel, a gh.Artifact, tag string, fil
 		Title:   title,
 		Body:    prBody(r, a, tag, files, changes),
 		Tip:     tip,
+		PR:      open,
 		Labels:  []string{Label},
 	})
+}
+
+func lockedComment(r rel, a gh.Artifact) string {
+	return fmt.Sprintf("%s's check recorded %s again in [run %d](%s), as artifact %d, but someone else has committed to this branch, so I've left it alone. "+
+		"To take that capture instead, close this pull request and delete the branch.", r.sdk, r.version, a.RunID, runLink(r.sdk, a.RunID), a.ID)
 }
 
 func prBody(r rel, a gh.Artifact, tag string, files map[string][]byte, changes []gh.Change) string {
@@ -418,9 +462,13 @@ func prBody(r rel, a gh.Artifact, tag string, files map[string][]byte, changes [
 	}
 	b.WriteString("\nMerge this once pug's checks pass.")
 	if r.sdk != pointerSDK {
-		b.WriteString(" If they fail, main already breaks this release, and that needs fixing before the next server release.")
+		b.WriteString(" If they fail, either main already breaks this release, which needs fixing before the next server release, or the capture is wrong." +
+			" A fixed capture comes from running the SDK's check again by hand, with `workflow_dispatch` and this version, and I'll move this branch to it.")
+	} else {
+		b.WriteString(" If the SDK's check records this release again, I'll move this branch to the newer pointer.")
 	}
-	b.WriteString(" Until this merges, a server release stops at `pending-captures`, unless this is labeled `capture-deferred`.")
+	b.WriteString(" Until this merges, a server release stops at `pending-captures`, unless this is labeled `capture-deferred`.\n\n")
+	b.WriteString(gh.Marker(gh.MarkerCapture, strconv.FormatInt(a.ID, 10)))
 	return b.String()
 }
 

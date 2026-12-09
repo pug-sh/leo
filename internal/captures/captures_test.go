@@ -141,6 +141,42 @@ func (f *fake) publishable(sdk, version string) {
 	f.s.REST("GET", "/repos/pug-sh/pug/git/commits/"+pugMain, 200, `{"sha": "`+pugMain+`", "tree": {"sha": "maintree"}}`)
 }
 
+// branch serves a release's branch, its one commit by author, and what a dry run reads to
+// publish on top of it.
+func (f *fake) branch(sdk, version, author string) {
+	b := "leo/capture-" + sdk + "-" + version
+	f.s.REST("GET", "/repos/pug-sh/pug/git/ref/heads/"+b, 200, `{"object": {"sha": "4444444444444444444444444444444444444444"}}`)
+	f.s.REST("GET", "/repos/pug-sh/pug/compare/main..."+b, 200, fmt.Sprintf(`{"commits": [{"sha": "4444444444444444444444444444444444444444", "author": {"login": %q}}]}`, author))
+	f.s.REST("GET", "/repos/pug-sh/pug/compare/"+pugMain+"...main", 200, `{"status": "identical"}`)
+	f.s.REST("GET", "/repos/pug-sh/pug/git/commits/"+pugMain, 200, `{"sha": "`+pugMain+`", "tree": {"sha": "maintree"}}`)
+}
+
+// prJSON is a pull request from a release's branch, by author, labeled sdk-capture, whose body
+// says it carries artifact carried, or says nothing of it when that's 0.
+func prJSON(t *testing.T, number int, author string, carried int64, merged bool) string {
+	t.Helper()
+	body := "Adds a capture."
+	if carried != 0 {
+		body += "\n\n" + gh.Marker(gh.MarkerCapture, fmt.Sprint(carried))
+	}
+	pr := map[string]any{"number": number, "user": map[string]string{"login": author}, "labels": []map[string]string{{"name": Label}}, "body": body}
+	if merged {
+		pr["merged_at"] = "2026-12-01T00:00:00Z"
+	}
+	b, err := json.Marshal(pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// newerCapture is a backfill of sdk-browser 0.2.0 that passes, newer than its release run's
+// artifact, whose zip isn't served: what was decided on is never looked at again.
+var newerCapture = []art{
+	{id: 5, name: v020, event: "workflow_dispatch", branch: "main", sha: moved, files: captureFiles("sdk-browser", "0.2.0")},
+	{id: 4, name: v020, event: "push", branch: "v0.2.0", sha: tagged},
+}
+
 // captureFiles is what a passing check of an SDK release keeps.
 func captureFiles(sdk, version string) map[string]string {
 	return map[string]string{
@@ -231,6 +267,7 @@ func TestOpensPR(t *testing.T) {
 		"    | - `testdata/sdk-captures/sdk-browser/0.2.0/readable.json`\n",
 		"Merge this once pug's checks pass.",
 		"dry-run: pug: add label sdk-capture to the new pull request\n",
+		"    | <!-- leo:capture 4 -->\n",
 	)
 	if strings.Contains(out, "open issue") {
 		t.Errorf("opened an issue:\n%s", out)
@@ -238,7 +275,7 @@ func TestOpensPR(t *testing.T) {
 }
 
 func TestSkips(t *testing.T) {
-	const leo = `"user": {"login": "leo-the-pug[bot]"}, "labels": [{"name": "sdk-capture"}]`
+	const leo = `"user": {"login": "leo-the-pug[bot]"}, "labels": [{"name": "sdk-capture"}], "body": "Adds a capture.\n\n<!-- leo:capture 4 -->"`
 	for _, tt := range []struct {
 		name         string
 		held         []string
@@ -580,5 +617,147 @@ func TestSDKRepos(t *testing.T) {
 	got, err := SDKRepos(context.Background(), c)
 	if err != nil || !slices.Equal(got, []string{"sdk-go", "sdk-ios"}) {
 		t.Errorf("SDKRepos = %v, %v", got, err)
+	}
+}
+
+// An open pull request follows the newest capture that passes: a newer run of the check, such as a
+// backfill after a capture bug, moves its branch, and its body names the new run.
+func TestFollowsANewerCapture(t *testing.T) {
+	f := newFake(t, `[]`)
+	f.artifacts("sdk-browser", newerCapture...)
+	f.tags("sdk-browser", map[string]string{"v0.2.0": tagged})
+	f.held("sdk-browser")
+	f.prs("sdk-browser", "0.2.0", "["+prJSON(t, 12, gh.BotLogin, 4, false)+"]", "")
+	f.branch("sdk-browser", "0.2.0", gh.BotLogin)
+
+	out, err := f.run("sdk-browser")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	wantLines(t, out,
+		"dry-run: pug: write 3 changed files on top of tree maintree\n",
+		"dry-run: pug: force leo/capture-sdk-browser-0.2.0 to the new commit\n",
+		`dry-run: pug#12: update to "Add sdk-browser 0.2.0 capture"`+"\n",
+		"[its SDK check](https://github.com/pug-sh/sdk-browser/actions/runs/50)",
+		"    | <!-- leo:capture 5 -->\n",
+	)
+	for _, unwanted := range []string{"open pull request", "add label", "open issue"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("output has %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// A person's close, or a merge whose capture left main since, holds only for the capture that pull
+// request carried: a newer one that passes gets a pull request of its own.
+func TestCarriesANewerCaptureAfterAClose(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		merged bool
+	}{{"closed", false}, {"merged", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t, `[]`)
+			f.artifacts("sdk-browser", newerCapture...)
+			f.tags("sdk-browser", map[string]string{"v0.2.0": tagged})
+			f.held("sdk-browser")
+			f.prs("sdk-browser", "0.2.0", `[]`, "["+prJSON(t, 11, gh.BotLogin, 4, tt.merged)+"]")
+			f.publishable("sdk-browser", "0.2.0")
+
+			out, err := f.run("sdk-browser")
+			if err != nil {
+				t.Fatalf("Run: %v\n%s", err, out)
+			}
+			wantLines(t, out,
+				`dry-run: pug: open pull request "Add sdk-browser 0.2.0 capture" from leo/capture-sdk-browser-0.2.0`+"\n",
+				"dry-run: pug: add label sdk-capture to the new pull request\n",
+				"    | <!-- leo:capture 5 -->\n",
+			)
+		})
+	}
+}
+
+// Someone may fix a capture by hand on Leo's branch, so a newer capture doesn't move a branch with
+// their commits on it: Leo says so on the pull request, once for each capture.
+func TestLeavesABranchSomeoneCommittedTo(t *testing.T) {
+	for _, tt := range []struct{ name, comments, want, unwanted string }{
+		{"first time", `[]`, `dry-run: pug#12: comment "sdk-browser's check recorded 0.2.0 again`, "open issue"},
+		{"said so already", `[{"user": {"login": "leo-the-pug[bot]"}, "body": "<!-- leo:capture-locked 5 -->"}]`,
+			"pug: leo/capture-sdk-browser-0.2.0 has commits from someone else, so I've left it alone, as I said on #12\n",
+			"dry-run: pug#12: comment"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t, `[]`)
+			f.artifacts("sdk-browser", newerCapture...)
+			f.tags("sdk-browser", map[string]string{"v0.2.0": tagged})
+			f.held("sdk-browser")
+			f.prs("sdk-browser", "0.2.0", "["+prJSON(t, 12, gh.BotLogin, 4, false)+"]", "")
+			f.branch("sdk-browser", "0.2.0", "someone")
+			f.s.REST("GET", "/repos/pug-sh/pug/issues/12/comments", 200, tt.comments)
+
+			out, err := f.run("sdk-browser")
+			if err != nil {
+				t.Fatalf("Run: %v\n%s", err, out)
+			}
+			wantLines(t, out, tt.want)
+			for _, unwanted := range []string{"dry-run: pug: force", "dry-run: pug#12: update to", tt.unwanted} {
+				if strings.Contains(out, unwanted) {
+					t.Errorf("output has %q:\n%s", unwanted, out)
+				}
+			}
+		})
+	}
+}
+
+// A newer artifact that doesn't pass leaves the pull request as it is, and goes in the issue.
+func TestReportsANewerArtifactThatFails(t *testing.T) {
+	f := newFake(t, `[]`)
+	f.artifacts("sdk-browser",
+		art{id: 5, name: v020, event: "pull_request", branch: "fix-the-check", sha: moved},
+		art{id: 4, name: v020, event: "push", branch: "v0.2.0", sha: tagged})
+	f.held("sdk-browser")
+	f.prs("sdk-browser", "0.2.0", "["+prJSON(t, 12, gh.BotLogin, 4, false)+"]", "")
+
+	out, err := f.run("sdk-browser")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	wantLines(t, out, issueOpened,
+		"(artifact 5) from [sdk-browser's run 50](https://github.com/pug-sh/sdk-browser/actions/runs/50): it came from a pull_request run")
+	for _, unwanted := range []string{"force", "update to", "(artifact 4)"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("output has %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// Only Leo's own pull request says which capture it carried. Any other, or Leo's with its marker
+// gone, holds the release as it is, however new the artifacts.
+func TestUnreadablePRHoldsTheRelease(t *testing.T) {
+	for _, tt := range []struct{ name, open, closed, want string }{
+		{"Leo's open one without its marker", "[" + prJSON(t, 12, gh.BotLogin, 0, false) + "]", "",
+			"pug: #12 already carries sdk-browser 0.2.0's capture\n"},
+		{"someone else's open one", "[" + prJSON(t, 12, "someone", 4, false) + "]", "",
+			"pug: #12 already carries sdk-browser 0.2.0's capture\n"},
+		{"someone else's closed one", `[]`, "[" + prJSON(t, 11, "someone", 4, false) + "]",
+			"pug: someone closed #11, sdk-browser 0.2.0's capture, so I've left it out\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t, `[]`)
+			// No zip and no tags: the job mustn't look at the artifacts.
+			f.artifacts("sdk-browser",
+				art{id: 5, name: v020, event: "workflow_dispatch", branch: "main", sha: moved},
+				art{id: 4, name: v020, event: "push", branch: "v0.2.0", sha: tagged})
+			f.held("sdk-browser")
+			f.prs("sdk-browser", "0.2.0", tt.open, tt.closed)
+
+			out, err := f.run("sdk-browser")
+			if err != nil {
+				t.Fatalf("Run: %v\n%s", err, out)
+			}
+			wantLines(t, out, tt.want)
+			if strings.Contains(out, "dry-run:") {
+				t.Errorf("wrote something:\n%s", out)
+			}
+		})
 	}
 }
