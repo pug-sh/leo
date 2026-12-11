@@ -245,6 +245,7 @@ func TestSDKsResolvesWaitingFirstServer(t *testing.T) {
 	})
 	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true,
 		BuiltFrom: &BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, How: "source"}}}}
+	c.shippedSince = "0.0.65"
 
 	got, err := c.sdks(context.Background(), prev, shipped())
 	if err != nil {
@@ -252,6 +253,27 @@ func TestSDKsResolvesWaitingFirstServer(t *testing.T) {
 	}
 	checkReleases(t, got, "sdk-browser",
 		"0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol=nil built_from="+builtFrom0165)
+}
+
+func TestSDKsLeavesAWaitingReleaseUntilAServerShips(t *testing.T) {
+	// 0.1.8 waits for a server with its protos, and none has shipped since: only a server that
+	// ships can be its first, so neither Buf nor a compare of pug's tags is asked again.
+	g := ghtest.New(t)
+	sdkRepos(g, "sdk-browser")
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
+	fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
+	c := newTestCollector(t, g, sdkConfig(t), map[string]route{
+		"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z"}),
+	})
+	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true,
+		BuiltFrom: &BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, How: "source"}}}}
+
+	got, err := c.sdks(context.Background(), prev, shipped())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReleases(t, got, "sdk-browser",
+		"0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol=nil built_from="+protoCommit+"/"+pugCommit+"//source")
 }
 
 func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {

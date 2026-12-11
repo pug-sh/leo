@@ -19,8 +19,8 @@ const sdkTopic = "pug-sdk"
 // sdks returns the releases of every SDK repo: each release tag, and each version its registry
 // serves. A release in prev isn't read again, except that a version published before its tag is
 // read again once the tag is there, whether it's published is asked again while it isn't, its
-// first server is looked for again while it waits for one or once an earlier server ships, and
-// whether it's retracted is read again from the newest tag's go.mod.
+// first server is looked for again once a server ships, if it waits for one or that server comes
+// before it, and whether it's retracted is read again from the newest tag's go.mod.
 func (c *Collector) sdks(ctx context.Context, prev map[string][]Release, servers []Server) (map[string][]Release, error) {
 	repos, err := c.gh.Repos(ctx)
 	if err != nil {
@@ -142,10 +142,11 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 	return out, nil
 }
 
-// stale reports whether b's first server may be wrong now: it waits for one, or a server before
-// it, in version order, has shipped since.
+// stale reports whether b's first server may be wrong now: a server has shipped since, and b
+// waits for one, or the server that shipped comes before b's in version order. Only a server
+// that ships can become a first server.
 func (c *Collector) stale(b *BuiltFrom) bool {
-	return b.FirstServer == "" || c.shippedSince != "" && compareVersions(c.shippedSince, b.FirstServer) < 0
+	return c.shippedSince != "" && (b.FirstServer == "" || compareVersions(c.shippedSince, b.FirstServer) < 0)
 }
 
 // release reads a version leo hasn't seen before. A tagged release without protocol.json gets
