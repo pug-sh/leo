@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -46,10 +47,12 @@ var manifestTypes = []string{
 type sources struct {
 	ep   Endpoints
 	http *http.Client
+	// waits are the pauses before each retry of a request whose fault may pass.
+	waits []time.Duration
 }
 
 func newSources(ep Endpoints) *sources {
-	return &sources{ep: ep, http: &http.Client{Timeout: 30 * time.Second}}
+	return &sources{ep: ep, http: &http.Client{Timeout: 30 * time.Second}, waits: []time.Duration{2 * time.Second, 8 * time.Second}}
 }
 
 // Published is a release version a registry serves, and when it was published.
@@ -221,7 +224,7 @@ func (s *sources) imageExists(ctx context.Context, version string) (bool, error)
 	}
 	req.Header.Set("Authorization", "Bearer "+token.Token)
 	req.Header.Set("Accept", strings.Join(manifestTypes, ", "))
-	resp, err := s.http.Do(req)
+	resp, err := s.do(req)
 	if err != nil {
 		return false, err
 	}
@@ -316,7 +319,7 @@ func unpublished(err error) error {
 // fetch sends req and reads the answer. Any status but 200 is a *statusError, which quotes the
 // start of the body, where a registry says what went wrong.
 func (s *sources) fetch(req *http.Request) (http.Header, []byte, error) {
-	resp, err := s.http.Do(req)
+	resp, err := s.do(req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -333,4 +336,40 @@ func (s *sources) fetch(req *http.Request) (http.Header, []byte, error) {
 		return nil, nil, &statusError{code: resp.StatusCode, msg: fmt.Sprintf("%s %s: %s %s", req.Method, req.URL, resp.Status, said)}
 	}
 	return resp.Header, body, nil
+}
+
+// do sends req, and sends it again after each of s.waits while its fault may pass: the connection
+// failed, short of a timeout, or the answer is a 429 or a 5xx. It returns the last answer.
+func (s *sources) do(req *http.Request) (*http.Response, error) {
+	for i := 0; ; i++ {
+		resp, err := s.http.Do(req)
+		if i == len(s.waits) || req.Context().Err() != nil || !passing(resp, err) {
+			return resp, err
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(s.waits[i]):
+		}
+		again := req.Clone(req.Context())
+		if req.GetBody != nil {
+			if again.Body, err = req.GetBody(); err != nil {
+				return nil, err
+			}
+		}
+		req = again
+	}
+}
+
+// passing reports whether a request's fault may pass if it's sent again.
+func passing(resp *http.Response, err error) bool {
+	if err != nil {
+		// A timeout has waited long enough already.
+		var e net.Error
+		return !errors.As(err, &e) || !e.Timeout()
+	}
+	return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 }

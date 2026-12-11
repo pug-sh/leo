@@ -8,18 +8,22 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/pug-sh/leo/internal/config"
 	"github.com/pug-sh/leo/internal/gh/ghtest"
 )
 
-// route is one canned answer of the fake registries. check, if set, looks at the request first.
+// route is one canned answer of the fake registries. check, if set, looks at each request first.
 type route struct {
 	status int
 	header map[string]string
 	body   string
 	check  func(t *testing.T, r *http.Request)
+	// faults come before the answer, one a request: a status, or 0 for a connection that drops.
+	faults []int
 }
 
 func endpointsAt(base string) Endpoints {
@@ -30,6 +34,8 @@ func endpointsAt(base string) Endpoints {
 // method, the escaped path and, after a ?, the unescaped query. Any other request fails the test.
 func fakeSources(t *testing.T, routes map[string]route) *sources {
 	t.Helper()
+	var mu sync.Mutex
+	served := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.EscapedPath()
 		if r.URL.RawQuery != "" {
@@ -45,6 +51,14 @@ func fakeSources(t *testing.T, routes map[string]route) *sources {
 		if rt.check != nil {
 			rt.check(t, r)
 		}
+		mu.Lock()
+		n := served[key]
+		served[key]++
+		mu.Unlock()
+		if n < len(rt.faults) {
+			fault(w, rt.faults[n])
+			return
+		}
 		for k, v := range rt.header {
 			w.Header().Set(k, v)
 		}
@@ -52,7 +66,27 @@ func fakeSources(t *testing.T, routes map[string]route) *sources {
 		io.WriteString(w, rt.body)
 	}))
 	t.Cleanup(srv.Close)
-	return newSources(endpointsAt(srv.URL))
+	return quickSources(endpointsAt(srv.URL))
+}
+
+// quickSources is newSources retrying as often, without the waits.
+func quickSources(ep Endpoints) *sources {
+	s := newSources(ep)
+	s.waits = make([]time.Duration, len(s.waits))
+	return s
+}
+
+// fault answers status, or drops the connection for 0.
+func fault(w http.ResponseWriter, status int) {
+	if status != 0 {
+		http.Error(w, "fault", status)
+		return
+	}
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		panic(err)
+	}
+	conn.Close()
 }
 
 // notFound is GitHub's answer for something that doesn't exist.

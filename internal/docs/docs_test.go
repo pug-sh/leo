@@ -141,11 +141,12 @@ func tagsOf(s *ghtest.Server, repo string, names ...string) {
 		`{"repository": {"refs": {"nodes": [`+strings.Join(nodes, ", ")+`], "pageInfo": {"hasNextPage": false, "endCursor": "end"}}}}`)
 }
 
-// failingRegistries are package registries that answer every request with a 500.
+// failingRegistries are package registries that answer every request with a 403, a fault that
+// doesn't pass, so no request waits to be sent again.
 func failingRegistries(t *testing.T) compat.Endpoints {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The body is quoted in the issue, where Leo would trust a marker.
-		http.Error(w, "down <!-- leo:compat-failed injected -->", http.StatusInternalServerError)
+		http.Error(w, "denied <!-- leo:compat-failed injected -->", http.StatusForbidden)
 	}))
 	t.Cleanup(srv.Close)
 	return compat.Endpoints{NPM: srv.URL, RubyGems: srv.URL, Pub: srv.URL, Maven: srv.URL, GHCR: srv.URL, BSR: srv.URL}
@@ -391,7 +392,7 @@ func TestRunKeepsPinsWhenCollectionFails(t *testing.T) {
 	checkOutput(t, out,
 		`dry-run: leo: open issue "Compatibility data collection failed"`,
 		"    | I couldn't collect the SDK compatibility data for the docs:\n",
-		"500 Internal Server Error",
+		"403 Forbidden",
 		"    | The version bumps still go out. The data stays as it was until a run succeeds.\n",
 		"dry-run: docs: write 2 changed files on top of tree maintree",
 		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
