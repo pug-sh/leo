@@ -102,8 +102,23 @@ func (c *Config) check() error {
 				errs = append(errs, fmt.Errorf("%s: each docs entry needs a file, and a pin with %s once", name, Placeholder))
 			}
 		}
+		if r.Registry != "" && !validRegistry(r.Registry) {
+			errs = append(errs, fmt.Errorf("%s: registry %q isn't npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem> or tags", name, r.Registry))
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// registryParts is how many parts, after its kind, each registry names.
+var registryParts = map[string]int{"npm": 1, "gem": 1, "pub": 1, "maven": 2}
+
+func validRegistry(registry string) bool {
+	if registry == "tags" {
+		return true
+	}
+	kind, name, _ := strings.Cut(registry, ":")
+	parts := strings.Split(name, ":")
+	return len(parts) == registryParts[kind] && !slices.Contains(parts, "")
 }
 
 func (c *Config) Repo(name string) Repo {
