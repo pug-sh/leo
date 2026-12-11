@@ -84,12 +84,18 @@ func (e *FormatError) Error() string {
 func Parse(data []byte) (*Data, error) {
 	d := Data{Format: Format}
 	if len(data) > 0 {
-		d.Format = 0
-		if err := json.Unmarshal(data, &d); err != nil {
+		// The format is read first, alone: another format may give the other keys other shapes.
+		var head struct {
+			Format int `json:"format"`
+		}
+		if err := json.Unmarshal(data, &head); err != nil {
 			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
-		if d.Format != Format {
-			return nil, &FormatError{Format: d.Format}
+		if head.Format != Format {
+			return nil, &FormatError{Format: head.Format}
+		}
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
 	}
 	if d.BeforeProtocol == nil {
