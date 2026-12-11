@@ -149,8 +149,9 @@ type dataFile struct {
 	changes []string
 	// err is why the collection failed, if it did.
 	err error
-	// unread is whether the copy on Leo's branch couldn't be read.
-	unread bool
+	// unread is whether the copy on Leo's branch couldn't be read, and mainUnread whether main's
+	// couldn't.
+	unread, mainUnread bool
 }
 
 // unlisted is the change that the pull request lists for data it can't compare with main's.
@@ -166,7 +167,7 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	var mainErr error
 	d.main, d.onMain, mainErr = c.FileAt(ctx, Repo, tip, d.path)
 	branch, onBranch, branchErr := c.FileAt(ctx, Repo, syncBranch, d.path)
-	d.unread = branchErr != nil
+	d.unread, d.mainUnread = branchErr != nil, mainErr != nil
 	if mainErr != nil {
 		// Without main's copy, its format can't be checked, so collecting on the branch's copy
 		// could put an older format over a newer Leo's: the data stays as the branch has it.
@@ -341,6 +342,16 @@ func publish(ctx context.Context, c *gh.Client, base, tip string, files, next ma
 	pr, err := c.OpenPR(ctx, Repo, syncBranch)
 	if err != nil {
 		return err
+	}
+	if pr == nil && data != nil && data.mainUnread && data.next != nil {
+		// Nothing shows what the branch's copy changes in main's, which the pull request that
+		// carried it may have brought it to when it was merged: only an open one keeps carrying it.
+		c.Logf("%s: I can't read %s's copy of the data, so I've left %s's out of a new pull request", Repo, base, syncBranch)
+		delete(next, data.path)
+		data.next, data.changes = nil, nil
+		if len(next) == 0 {
+			return nil
+		}
 	}
 	if len(next) == 0 {
 		if data == nil {

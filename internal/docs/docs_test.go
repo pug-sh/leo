@@ -549,6 +549,58 @@ func TestRunKeepsTheBranchDataWhenMainsCantBeRead(t *testing.T) {
 	)
 }
 
+// mergedBranch has the fake GitHub serve Leo's branch, at branchtip with data, as #7 left it when
+// it was merged: no pull request from it is open.
+func mergedBranch(s *ghtest.Server, data []byte) {
+	s.REST("GET", "/repos/pug-sh/docs/pulls?state=open", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/docs/pulls?state=closed", 200, `[{"number": 7, "head": {"sha": "branchtip"}, "merged_at": "2026-12-01T10:00:00Z"}]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 200, `{"object": {"sha": "branchtip"}}`)
+	dataAt(s, "branchtip", data)
+	s.REST("GET", "/repos/pug-sh/docs/compare/main...leo/sdk-versions", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+}
+
+func TestRunOpensNoPullRequestForDataItCantCompare(t *testing.T) {
+	// GitHub fails to serve main's copy, and no pull request is open: #7 may have brought main
+	// the branch's copy when it was merged, and nothing shows what that copy changes, so no pull
+	// request opens to carry it.
+	s := ghtest.New(t)
+	docsMain(s)
+	branch := dataOf(t, "sdk-go", "0.0.1")
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 500, `{"message": "Server Error"}`)
+	dataAt(s, "leo/sdk-versions", branch)
+	mergedBranch(s, branch)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, dataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"docs: I can't read main's copy of the data, so I've left leo/sdk-versions's out of a new pull request",
+	)
+	checkNotInOutput(t, out, "dry-run: docs", "needs no changes")
+}
+
+func TestRunOpensABumpWithoutDataItCantCompare(t *testing.T) {
+	// The same, with sdk-android 0.3.1 due: the bump goes out in a new pull request, without the
+	// branch's copy of the data.
+	s := ghtest.New(t)
+	docsAt(s, "v0.3.1", androidPage("0.3.0"), propsPage("0.3.1", "0.1.0"))
+	branch := dataOf(t, "sdk-browser", "0.1.8")
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 500, `{"message": "Server Error"}`)
+	dataAt(s, "leo/sdk-versions", branch)
+	mergedBranch(s, branch)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+props+"?ref=branchtip", 200, file(propsPage("0.3.1", "0.1.0")))
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+android+"?ref=branchtip", 200, file(androidPage("0.3.0")))
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, pinsAndDataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		"docs: I can't read main's copy of the data, so I've left leo/sdk-versions's out of a new pull request",
+		"dry-run: docs: write 1 changed files on top of tree maintree",
+		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
+	)
+	checkNotInOutput(t, out, "Updates `src/data/compatibility.json`")
+}
+
 func TestRunSendsBumpsWithoutDataItCantRead(t *testing.T) {
 	// GitHub serves neither copy of the data while sdk-android 0.3.1 is due: the bump goes out on
 	// top of main, without the data on Leo's branch, which a run that collects reads again.
