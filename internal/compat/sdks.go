@@ -146,8 +146,9 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 }
 
 // stale reports whether b's first server may be wrong now: a server has shipped since, and b
-// waits for one, or the server that shipped comes before b's in version order. Only a server
-// that ships can become a first server.
+// waits for one, or the server that shipped comes before b's in version order. A server becomes
+// a first server only by shipping, or by its tag coming back after it was gone when b was found,
+// which is rare enough that b then waits for the next server to ship to be looked at again.
 func (c *Collector) stale(b *BuiltFrom) bool {
 	return c.shippedSince != "" && (b.FirstServer == "" || compareVersions(c.shippedSince, b.FirstServer) < 0)
 }
