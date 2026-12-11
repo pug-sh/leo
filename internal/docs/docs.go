@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
 
@@ -124,6 +125,7 @@ func Run(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoi
 		problems = report(ctx, c, tip, missing, runURL)
 	}
 	if data != nil && data.err != nil {
+		c.Warnf("%s: couldn't collect the compatibility data: %v", Repo, data.err)
 		problems = errors.Join(problems, reportData(ctx, c, data.err, runURL))
 	}
 	err = publish(ctx, c, base, tip, files, next, bumps, data)
@@ -189,7 +191,7 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	case onBranch:
 		prev, from = branch, syncBranch
 	}
-	next, err := d.collect(ctx, compat.New(c, cfg, ep), prev, from)
+	next, err := d.collect(ctx, c, compat.New(c, cfg, ep), prev, from)
 	if err != nil {
 		d.err, next = err, prev
 	}
@@ -199,14 +201,28 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	return d
 }
 
-// collect returns the data collected again on top of prev, the copy on from. A copy in a format
-// that Leo can't read, from a newer Leo, fails.
-func (d *dataFile) collect(ctx context.Context, collector *compat.Collector, prev []byte, from string) ([]byte, error) {
+// collectAgainAfter is how long a collection that failed waits before it's tried once more.
+var collectAgainAfter = 10 * time.Second
+
+// collect returns the data collected again on top of prev, the copy on from. A copy that Leo
+// can't read, such as one in a newer Leo's format, fails at once. A collection that fails is tried
+// once more, after collectAgainAfter: most faults pass, and GitHub's aren't retried before.
+func (d *dataFile) collect(ctx context.Context, c *gh.Client, collector *compat.Collector, prev []byte, from string) ([]byte, error) {
 	data, err := compat.Parse(prev)
 	if err != nil {
 		return nil, fmt.Errorf("%s on %s: %w", d.path, from, err)
 	}
 	collected, err := collector.Collect(ctx, data)
+	if err != nil && ctx.Err() == nil {
+		c.Warnf("%s: collecting the compatibility data failed, so I'll try once more: %v", Repo, err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(collectAgainAfter):
+		}
+		data, _ = compat.Parse(prev) // as it was: the second try builds on the same copy
+		collected, err = collector.Collect(ctx, data)
+	}
 	if err != nil {
 		return nil, err
 	}

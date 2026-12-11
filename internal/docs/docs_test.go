@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,6 +57,11 @@ var (
 	// tagTime is when each tag in these tests was made.
 	tagTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 )
+
+func init() {
+	// A collection that fails is tried again at once in these tests.
+	collectAgainAfter = 0
+}
 
 func mustParse(yaml string) *config.Config {
 	cfg, err := config.Parse([]byte(yaml))
@@ -390,6 +397,8 @@ func TestRunKeepsPinsWhenCollectionFails(t *testing.T) {
 	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
 	out := runWith(t, s, pinsAndDataCfg, failingRegistries(t))
 	checkOutput(t, out,
+		"warning: docs: collecting the compatibility data failed, so I'll try once more: registry npm:@pug-sh/browser: GET ",
+		"warning: docs: couldn't collect the compatibility data: registry npm:@pug-sh/browser: GET ",
 		`dry-run: leo: open issue "Compatibility data collection failed"`,
 		"    | I couldn't collect the SDK compatibility data for the docs:\n",
 		"403 Forbidden",
@@ -398,7 +407,14 @@ func TestRunKeepsPinsWhenCollectionFails(t *testing.T) {
 		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
 		"    | - sdk-android [0.3.1]("+released+"), from 0.2.1, 0.3.0: `"+android+"`, `"+props+"`\n",
 	)
-	checkNotInOutput(t, out, "Updates `src/data/compatibility.json`", "<!-- leo:compat-failed injected")
+	checkNotInOutput(t, out, "Updates `src/data/compatibility.json`")
+	// The issue quotes the error with its marker broken, where Leo would trust it. The run's log
+	// has it as it is.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "    | ") && strings.Contains(line, "<!-- leo:compat-failed injected") {
+			t.Errorf("the issue quotes the marker as it is: %s", line)
+		}
+	}
 }
 
 func TestRunKeepsTheBranchDataWhenCollectionFails(t *testing.T) {
@@ -426,6 +442,62 @@ func TestRunKeepsTheBranchDataWhenCollectionFails(t *testing.T) {
 		"    | Updates `src/data/compatibility.json`, which the compatibility page reads:\n    | \n    | - sdk-browser 0.1.9\n",
 	)
 	checkNotInOutput(t, out, "dry-run: leo#3: close")
+}
+
+func TestRunCollectsAgainAfterAFailure(t *testing.T) {
+	// npm refuses the first collection and serves the second: the pull request carries the data,
+	// and no issue opens.
+	s := ghtest.New(t)
+	docsMain(s)
+	dataAt(s, tip, nil)
+	dataAt(s, "leo/sdk-versions", nil)
+	sdk(s, "sdk-browser", "v0.1.9")
+	s.REST("GET", "/repos/pug-sh/sdk-browser/contents/protocol.json?ref=v0.1.9", 200, file(protocol))
+	s.REST("GET", "/repos/pug-sh/sdk-browser/contents/go.mod?ref=v0.1.9", 404, notFound)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 404, notFound)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	var refused atomic.Bool
+	npm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !refused.Swap(true) {
+			http.Error(w, "denied", http.StatusForbidden)
+			return
+		}
+		io.WriteString(w, `{"versions": {"0.1.9": {}}, "time": {"0.1.9": "2026-12-01T10:05:00.000Z"}}`)
+	}))
+	t.Cleanup(npm.Close)
+	browserCfg := mustParse("compatibility:\n  file: " + dataPath + "\nrepos:\n  sdk-browser:\n    registry: npm:@pug-sh/browser\n")
+
+	out := runWith(t, s, browserCfg, compat.Endpoints{NPM: npm.URL})
+	checkOutput(t, out,
+		"warning: docs: collecting the compatibility data failed, so I'll try once more: registry npm:@pug-sh/browser: GET ",
+		`dry-run: docs: open pull request "Update SDK compatibility data in the docs" from leo/sdk-versions`,
+		"    | - every pug tag (0) and SDK version (1), collected for the first time\n",
+	)
+	checkNotInOutput(t, out, "couldn't collect", "Compatibility data collection failed")
+}
+
+func TestRunKeepsABranchCopyItCantRead(t *testing.T) {
+	// A newer Leo wrote the copy on Leo's branch, which this one can't read, and main has an older
+	// copy. Trying again can't help, so it doesn't, and the branch keeps its copy.
+	s := ghtest.New(t)
+	docsMain(s)
+	newer := []byte(`{"format": 2}`)
+	dataAt(s, tip, dataOf(t, "sdk-go", "0.0.1"))
+	dataAt(s, "leo/sdk-versions", newer)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[{"number": 7, "title": "Update SDK compatibility data in the docs", "user": {"login": "leo-the-pug[bot]"}}]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 200, `{"object": {"sha": "branchtip"}}`)
+	dataAt(s, "branchtip", newer)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, dataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"    | src/data/compatibility.json on leo/sdk-versions: compatibility data has format 2, and this leo reads only format 1\n",
+		"docs: leo/sdk-versions already has these changes",
+	)
+	checkNotInOutput(t, out, "try once more")
 }
 
 func TestRunKeepsPinsWhenTheDataPathIsADirectory(t *testing.T) {
