@@ -129,6 +129,21 @@ func TestPublishedIsEmptyBeforeTheFirstPublish(t *testing.T) {
 	}
 }
 
+func TestPublishedNeedsEachTime(t *testing.T) {
+	// A version listed without its publish time, null or left out, would go in the data at year 1:
+	// the answer is broken, so it fails.
+	for registry, rt := range map[string]struct{ key, body string }{
+		"npm:@pug-sh/browser": {"GET /@pug-sh%2Fbrowser", `{"versions": {"0.1.0": {}}, "time": {"0.1.0": null}}`},
+		"gem:pug-sh":          {"GET /api/v1/versions/pug-sh.json", `[{"number": "0.2.0", "prerelease": false}]`},
+		"pub:pug_flutter":     {"GET /api/packages/pug_flutter", `{"versions": [{"version": "0.0.1", "published": null}]}`},
+	} {
+		s := fakeSources(t, map[string]route{rt.key: {status: 200, body: rt.body}})
+		if got, err := s.published(context.Background(), registry, nil); err == nil {
+			t.Errorf("published(%s) of a version without its time = %q, nil; want an error", registry, publishedLines(got))
+		}
+	}
+}
+
 func TestPublishedRejectsUnknownKind(t *testing.T) {
 	s := fakeSources(t, nil)
 	for _, registry := range []string{"cargo:pug", "tags"} {
@@ -220,6 +235,14 @@ func TestBSRCommit(t *testing.T) {
 	})
 	if got, err := s.bsrCommit(context.Background(), id); err == nil {
 		t.Errorf("bsrCommit of a commit Buf doesn't know = %+v, nil; want an error", got)
+	}
+
+	// Without its time, a commit pushed without a source would be placed before every server.
+	s = fakeSources(t, map[string]route{
+		rpc: {status: 200, body: `{"commits": [{"id": "` + id + `", "sourceControlUrl": ""}]}`},
+	})
+	if got, err := s.bsrCommit(context.Background(), id); err == nil {
+		t.Errorf("bsrCommit of a commit without its createTime = %+v, nil; want an error", got)
 	}
 }
 

@@ -109,6 +109,9 @@ func (s *sources) npm(ctx context.Context, name string) ([]Published, error) {
 		if err := json.Unmarshal(doc.Time[v], &published); err != nil {
 			return nil, fmt.Errorf("no publish time for %s: %w", v, err)
 		}
+		if published.IsZero() {
+			return nil, fmt.Errorf("no publish time for %s", v)
+		}
 		out = append(out, Published{Version: version, Time: published})
 	}
 	return out, nil
@@ -124,9 +127,14 @@ func (s *sources) gem(ctx context.Context, name string) ([]Published, error) {
 	}
 	var out []Published
 	for _, v := range versions {
-		if version, ok := releaseVersion(v.Number); ok {
-			out = append(out, Published{Version: version, Time: v.CreatedAt})
+		version, ok := releaseVersion(v.Number)
+		if !ok {
+			continue
 		}
+		if v.CreatedAt.IsZero() {
+			return nil, fmt.Errorf("no publish time for %s", v.Number)
+		}
+		out = append(out, Published{Version: version, Time: v.CreatedAt})
 	}
 	return out, nil
 }
@@ -143,9 +151,14 @@ func (s *sources) pub(ctx context.Context, name string) ([]Published, error) {
 	}
 	var out []Published
 	for _, v := range doc.Versions {
-		if version, ok := releaseVersion(v.Version); ok {
-			out = append(out, Published{Version: version, Time: v.Published})
+		version, ok := releaseVersion(v.Version)
+		if !ok {
+			continue
 		}
+		if v.Published.IsZero() {
+			return nil, fmt.Errorf("no publish time for %s", v.Version)
+		}
+		out = append(out, Published{Version: version, Time: v.Published})
 	}
 	return out, nil
 }
@@ -280,6 +293,9 @@ func (s *sources) bsrCommit(ctx context.Context, id string) (bsrCommit, error) {
 		return bsrCommit{}, fmt.Errorf("Buf commit %s: the answer has %d commits", id, len(out.Commits))
 	}
 	c := out.Commits[0]
+	if c.CreateTime.IsZero() {
+		return bsrCommit{}, fmt.Errorf("Buf commit %s: the answer has no createTime", id)
+	}
 	return bsrCommit{CreateTime: c.CreateTime.UTC(), SourceControlURL: c.SourceControlURL}, nil
 }
 
