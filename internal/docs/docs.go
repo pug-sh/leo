@@ -427,7 +427,8 @@ func branchHas(ctx context.Context, c *gh.Client, tip string, files, next map[st
 	return true, nil
 }
 
-// digest names the bumped files, for the comment Leo leaves once per set of them.
+// digest names the files next changes and their contents, for the comment Leo leaves once per
+// set of changes.
 func digest(next map[string][]byte) string {
 	h := sha256.New()
 	for _, path := range slices.Sorted(maps.Keys(next)) {

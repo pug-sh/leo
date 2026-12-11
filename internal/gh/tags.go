@@ -8,8 +8,9 @@ import (
 	"github.com/shurcooL/githubv4"
 )
 
-// Tag is a tag and the commit it names. Time is when the tag was made: its tagger's date for an
-// annotated tag, and its commit's date for a lightweight one.
+// Tag is a tag and the commit it names. Time is its tagger's date for an annotated tag, which is
+// when the tag was made, and otherwise its commit's committed date: a lightweight tag has no date
+// of its own.
 type Tag struct {
 	Name   string
 	Commit string

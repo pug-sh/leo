@@ -57,8 +57,10 @@ func (c *Client) SubtreeSHA(ctx context.Context, repo, commit, dir string) (stri
 	return "", nil
 }
 
-// DirSHA returns the tree of the directory at path in ref, at any depth, or "" if it has none. It
-// lists the parent of path through the contents API, so only a 404 means none.
+// DirSHA returns the tree of the directory at path in ref, which may be nested, or "" if there's
+// none. It lists path's parent through the contents API: a parent that's missing, a 404, or that
+// doesn't list path means none, and any other failure is an error. The contents API lists 1,000
+// entries at most, so the parent must hold fewer.
 func (c *Client) DirSHA(ctx context.Context, repo, ref, path string) (string, error) {
 	parent := ""
 	if i := strings.LastIndex(path, "/"); i >= 0 {

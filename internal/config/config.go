@@ -44,9 +44,9 @@ type Repo struct {
 	// npm:<package>, maven:<group>:<artifact>, pub:<package> or gem:<gem>, or tags when the git
 	// tag is the release.
 	Registry string `yaml:"registry"`
-	// BeforeProtocol lists the packages the SDK's releases from before its protocol.json call. It
-	// holds only always-on packages a server serves, and it's frozen: a release that calls a
-	// package the SDK never called before carries protocol.json.
+	// BeforeProtocol lists the packages the SDK's releases from before its protocol.json call.
+	// Only always-on packages a server serves belong in it, and it's frozen: a release that calls
+	// a package the SDK never called before must carry protocol.json.
 	BeforeProtocol []string `yaml:"before_protocol"`
 }
 

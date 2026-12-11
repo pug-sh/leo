@@ -133,7 +133,8 @@ func sdk(s *ghtest.Server, repo string, tags ...string) {
 	tagsOf(s, repo, tags...)
 }
 
-// sdkGo is sdk for sdk-go, which also reads its newest tag's go.mod every time.
+// sdkGo is sdk for sdk-go, and answers that its newest tag has no go.mod: every collection reads
+// an SDK's newest go.mod, for its retractions.
 func sdkGo(s *ghtest.Server, tags ...string) {
 	sdk(s, "sdk-go", tags...)
 	s.REST("GET", "/repos/pug-sh/sdk-go/contents/go.mod?ref="+tags[len(tags)-1], 404, notFound)
@@ -523,8 +524,9 @@ func TestRunKeepsPinsWhenTheDataPathIsADirectory(t *testing.T) {
 }
 
 func TestRunKeepsTheBranchDataWhenMainsCantBeRead(t *testing.T) {
-	// GitHub fails to serve main's copy, so there's nothing to collect on top of or to compare
-	// with: the pull request keeps the branch's copy as it is, and the bump goes out beside it.
+	// GitHub fails to serve main's copy, so its format can't be checked, and nothing shows what
+	// the branch's copy changes: the open pull request keeps that copy as it is, and the bump goes
+	// out beside it.
 	s := ghtest.New(t)
 	docsAt(s, "v0.3.1", androidPage("0.3.0"), propsPage("0.3.1", "0.1.0"))
 	branch := dataOf(t, "sdk-browser", "0.1.8", "0.1.9")

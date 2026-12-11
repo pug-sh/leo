@@ -149,8 +149,9 @@ func (c *Collector) stale(b *BuiltFrom) bool {
 	return c.shippedSince != "" && (b.FirstServer == "" || compareVersions(c.shippedSince, b.FirstServer) < 0)
 }
 
-// release reads a version leo hasn't seen before. A tagged release without protocol.json gets
-// built_from, from the proto commit its Makefile pins.
+// release reads a version leo hasn't seen before, or one it saw published whose tag has come
+// since. A tagged release without protocol.json gets built_from, from the proto commit its
+// Makefile pins.
 func (c *Collector) release(ctx context.Context, repo, version string, tagged map[string]gh.Tag, published map[string]Published, servers []Server) (Release, error) {
 	r := Release{Version: version, Time: published[version].Time}
 	tag, ok := tagged[version]
