@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -82,7 +83,7 @@ func (c *Collector) server(ctx context.Context, tag gh.Tag, version string) (Ser
 
 // captures lists the SDK captures pug has at tag, as <repo>/<version>, or nil if it has no
 // capture directory. A capture with a bundles.json counts only when every capture it names is
-// there too.
+// there too, and a bundles.json that names none, or something that isn't a capture, fails.
 func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) {
 	sha, err := c.gh.DirSHA(ctx, ServerRepo, tag, capturesDir)
 	if err != nil || sha == "" {
@@ -134,21 +135,30 @@ func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) 
 	return tested, nil
 }
 
-// bundled reports whether every capture a bundles.json names is among found.
+// bundled reports whether every capture a bundles.json names is among found. One that names no
+// capture, or something that can't be one, is an error: it could never count.
 func (c *Collector) bundled(ctx context.Context, tag, capture, sha string, found []string) (bool, error) {
 	data, err := c.gh.Blob(ctx, ServerRepo, sha)
 	if err != nil {
 		return false, err
 	}
+	file := fmt.Sprintf("%s: %s/%s/%s at %s", ServerRepo, capturesDir, capture, bundlesFile, tag)
 	var named map[string]string
 	if err := json.Unmarshal(data, &named); err != nil {
-		return false, fmt.Errorf("%s: %s/%s/%s at %s: %w", ServerRepo, capturesDir, capture, bundlesFile, tag, err)
+		return false, fmt.Errorf("%s: %w", file, err)
 	}
-	for repo, v := range named {
-		version, ok := releaseVersion(v)
-		if !ok || !slices.Contains(found, repo+"/"+version) {
-			return false, nil
+	if len(named) == 0 {
+		return false, fmt.Errorf("%s: it names no capture", file)
+	}
+	complete := true
+	for _, repo := range slices.Sorted(maps.Keys(named)) {
+		version, ok := releaseVersion(named[repo])
+		if !ok || !captureRepo.MatchString(repo) {
+			return false, fmt.Errorf("%s: %q: %q isn't an SDK repo and its release", file, repo, named[repo])
+		}
+		if !slices.Contains(found, repo+"/"+version) {
+			complete = false
 		}
 	}
-	return len(named) > 0, nil
+	return complete, nil
 }

@@ -170,3 +170,25 @@ func TestServersCountsOnlyCaptureDirectories(t *testing.T) {
 		t.Errorf("servers = %q, want tested [], not nil", serverLines(got))
 	}
 }
+
+func TestServersRejectsMalformedBundles(t *testing.T) {
+	// A bundles.json that names no capture, or something that can't be one, could never count:
+	// it's broken, so it fails, rather than leave react-native's capture out without a word.
+	for name, bundles := range map[string]string{
+		"not JSON":      `{"sdk-android": `,
+		"null":          `null`,
+		"empty":         `{}`,
+		"not a repo":    `{"android": "0.4.0", "sdk-ios": "0.3.0"}`,
+		"not a release": `{"sdk-android": "latest", "sdk-ios": "0.3.0"}`,
+	} {
+		g := ghtest.New(t)
+		tagsQuery(g, "pug", fakeTag{"v0.0.72", commitB, "2026-12-01T10:00:00Z"})
+		v72(g, v72Captures...)
+		g.REST("GET", "/repos/pug-sh/pug/git/blobs/"+blobSHA("sdk-react-native/0.2.0/bundles.json"), 200, bundles)
+		c := newTestCollector(t, g, nil, imageRoutes(map[string]int{"0.0.72": 200}))
+
+		if got, err := c.servers(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "sdk-react-native/0.2.0/bundles.json") {
+			t.Errorf("servers with a bundles.json that's %s = %q, %v; want an error naming it", name, serverLines(got), err)
+		}
+	}
+}
