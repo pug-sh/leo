@@ -340,3 +340,23 @@ func TestSDKsNeedProtoCommit(t *testing.T) {
 		t.Errorf("sdks of a tag whose Makefile pins no proto commit = %v, %v; want an error naming PROTO_COMMIT", got, err)
 	}
 }
+
+func TestSDKsReadsBareTags(t *testing.T) {
+	// Some SDKs tag releases without a v, as sdk-ios's 0.1.1 is. Each file is read at the tag as
+	// it's named, and go.mod's retractions, which name versions with a v, still match.
+	g := ghtest.New(t)
+	sdkRepos(g, "sdk-go")
+	tagsQuery(g, "sdk-go", fakeTag{"0.2.0", commitA, "2026-12-15T10:00:00Z"}, fakeTag{"0.3.0", commitB, "2026-12-16T10:00:00Z"})
+	fileAt(g, "sdk-go", "0.2.0", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "0.3.0", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "0.3.0", "go.mod", "module github.com/pug-sh/sdk-go\n\nretract v0.2.0\n")
+	c := newTestCollector(t, g, sdkConfig(t), nil)
+
+	got, err := c.sdks(context.Background(), nil, shipped())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReleases(t, got, "sdk-go",
+		`0.2.0 2026-12-15T10:00:00Z tagged=true published=true retracted=true protocol={"format":1} built_from=nil`,
+		`0.3.0 2026-12-16T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`)
+}

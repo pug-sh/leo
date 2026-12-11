@@ -96,3 +96,79 @@ func TestCollectStartsWithAFreshCache(t *testing.T) {
 		t.Errorf("sdk-browser 0.1.8 built_from = %+v, want first server 0.0.65", b)
 	}
 }
+
+func TestCollectAgainChangesNothing(t *testing.T) {
+	// A second collection on the first's data, with nothing new in the sources, writes the same
+	// bytes and lists no change, so leo docs's pull request doesn't churn. The sources have one of
+	// each kind of release: shipped servers, an unshipped one with captures, one whose capture
+	// directory is empty, a release from before protocol.json with its first server, versions
+	// published without a tag, a tag not published yet, and a retraction.
+	cfg, err := config.Parse([]byte(`repos:
+  sdk-browser: {registry: "npm:@pug-sh/browser", before_protocol: [sdk.events.v1]}
+  sdk-flutter: {registry: "pub:pug_flutter"}
+  sdk-go: {registry: tags}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := ghtest.New(t)
+	tagsQuery(g, "pug",
+		fakeTag{"v0.0.64", commitA, "2026-11-24T10:00:00Z"},
+		fakeTag{"v0.0.65", commitA, "2026-11-25T20:50:00Z"},
+		fakeTag{"v0.0.66", commitA, "2026-11-26T08:40:00Z"},
+		fakeTag{"v0.0.72", commitB, "2026-12-01T10:00:00Z"})
+	for _, tag := range []string{"v0.0.64", "v0.0.65", "v0.0.66"} {
+		fileAt(g, "pug", tag, "protocol.json", "")
+	}
+	fileAt(g, "pug", "v0.0.64", "testdata", "")
+	fileAt(g, "pug", "v0.0.65", "testdata", "")
+	g.REST("GET", "/repos/pug-sh/pug/contents/testdata?ref=v0.0.66", 200, `[{"type": "dir", "path": "testdata/sdk-captures", "sha": "caps66"}]`)
+	g.REST("GET", "/repos/pug-sh/pug/git/trees/caps66?recursive=1", 200, treeJSON("README.md"))
+	v72(g, v72Captures...)
+	sdkRepos(g, "sdk-browser", "sdk-flutter", "sdk-go")
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
+	fileAt(g, "sdk-browser", "v0.1.8", "protocol.json", "")
+	fileAt(g, "sdk-browser", "v0.1.8", "Makefile", makefile)
+	fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
+	pugCommitRoutes(g, "ahead")
+	tagsQuery(g, "sdk-flutter", fakeTag{"v0.1.0", commitA, "2026-12-02T10:00:00Z"})
+	fileAt(g, "sdk-flutter", "v0.1.0", "protocol.json", `{"format": 1, "requires": {"sdk.events.v1": 1}}`)
+	fileAt(g, "sdk-flutter", "v0.1.0", "go.mod", "")
+	tagsQuery(g, "sdk-go", fakeTag{"v0.1.0", commitA, "2026-12-03T10:00:00Z"}, fakeTag{"v0.1.1", commitB, "2026-12-04T10:00:00Z"})
+	fileAt(g, "sdk-go", "v0.1.0", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "v0.1.1", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "v0.1.1", "go.mod", "module github.com/pug-sh/sdk-go\n\nretract v0.1.0\n")
+	routes := imageRoutes(map[string]int{"0.0.64": 200, "0.0.65": 200, "0.0.66": 200, "0.0.72": 404})
+	routes["GET /@pug-sh%2Fbrowser"] = npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z", "0.1.9": "2026-11-30T10:00:00.000Z"})
+	routes["GET /api/packages/pug_flutter"] = route{status: 200, body: `{"versions": [{"version": "0.0.1", "published": "2026-09-01T10:00:00.000Z"}]}`}
+	routes[getCommits] = bsrRoute("2026-11-25T15:10:00Z", "https://github.com/pug-sh/pug/commit/"+pugCommit, nil)
+	c := newTestCollector(t, g, cfg, routes)
+
+	first, err := c.Collect(context.Background(), &Data{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := first.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"tested": []`, `"first_server": "0.0.65"`, `"retracted": true`, `"version": "0.1.9"`, `"version": "0.0.1"`} {
+		if !strings.Contains(string(written), want) {
+			t.Fatalf("the first collection lacks %s, which this test needs:\n%s", want, written)
+		}
+	}
+	read, err := Parse(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := c.Collect(context.Background(), read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rewritten, err := again.Marshal(); err != nil || string(rewritten) != string(written) {
+		t.Errorf("the second collection writes, %v:\n%s\nwant, as the first:\n%s", err, rewritten, written)
+	}
+	if changes := Changes(read, again); len(changes) > 0 {
+		t.Errorf("Changes from the first collection to the second = %q, want none", changes)
+	}
+}

@@ -192,3 +192,33 @@ func TestServersRejectsMalformedBundles(t *testing.T) {
 		}
 	}
 }
+
+func TestServersFailsOnCaptureReadErrors(t *testing.T) {
+	// A read of the captures that fails fails the collection: it mustn't pass for a tag with no
+	// captures, which the data would keep, since a tag is read once.
+	for name, fail := range map[string]func(g *ghtest.Server){
+		"testdata's listing": func(g *ghtest.Server) {
+			g.REST("GET", "/repos/pug-sh/pug/contents/testdata?ref=v0.0.72", 500, `{"message": "Server Error"}`)
+		},
+		"the tree": func(g *ghtest.Server) {
+			g.REST("GET", "/repos/pug-sh/pug/git/trees/caps?recursive=1", 500, `{"message": "Server Error"}`)
+		},
+		"a truncated tree": func(g *ghtest.Server) {
+			g.REST("GET", "/repos/pug-sh/pug/git/trees/caps?recursive=1", 200,
+				strings.Replace(treeJSON(v72Captures...), `"truncated": false`, `"truncated": true`, 1))
+		},
+		"a bundles.json": func(g *ghtest.Server) {
+			g.REST("GET", "/repos/pug-sh/pug/git/blobs/"+blobSHA("sdk-react-native/0.2.0/bundles.json"), 500, `{"message": "Server Error"}`)
+		},
+	} {
+		g := ghtest.New(t)
+		tagsQuery(g, "pug", fakeTag{"v0.0.72", commitB, "2026-12-01T10:00:00Z"})
+		v72(g, v72Captures...)
+		fail(g)
+		c := newTestCollector(t, g, nil, imageRoutes(map[string]int{"0.0.72": 200}))
+
+		if got, err := c.servers(context.Background(), nil); err == nil {
+			t.Errorf("servers when %s fails = %q, nil; want an error", name, serverLines(got))
+		}
+	}
+}
