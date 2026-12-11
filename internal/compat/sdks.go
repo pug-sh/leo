@@ -82,10 +82,13 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 		if err != nil {
 			return nil, err
 		}
-		// A registry lists none for a package it doesn't have, which is so only before the first
-		// release: once the data has one published, leo.yaml names the wrong package, or it moved.
+		// A registry lists none for a package it doesn't have. Once the data has one published
+		// there, either leo.yaml names the wrong package, which would read every new release as
+		// unpublished without a word, or every release was taken off the registry. Leo can't tell
+		// which, so both fail, the second until a release is published there again.
 		if i := slices.IndexFunc(prev, func(r Release) bool { return r.Published }); len(list) == 0 && i >= 0 {
-			return nil, fmt.Errorf("%s: registry %s lists no release, though %s was published there: check the registry in leo.yaml", repo, registry, prev[i].Version)
+			return nil, fmt.Errorf("%s: registry %s lists no release, though %s was published there: check the registry in leo.yaml, "+
+				"and if it's right, every release was taken off it, and this lasts until one is published again", repo, registry, prev[i].Version)
 		}
 		for _, p := range list {
 			published[p.Version] = p

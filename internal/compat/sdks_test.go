@@ -303,9 +303,10 @@ func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
 }
 
 func TestSDKsFailsWhenTheRegistryListsNoRelease(t *testing.T) {
-	// npm answers 404 for a package it doesn't have, which reads as nothing published yet. That
-	// can't be so once the data has a release published there: leo.yaml names the wrong package,
-	// or it moved, and every new release would read as unpublished.
+	// npm answers 404 for a package it doesn't have, which reads as nothing published yet. Once
+	// the data has a release published there, either leo.yaml names the wrong package, and every
+	// new release would read as unpublished without a word, or every release was taken off npm.
+	// Leo can't tell which, so it fails, and the error names both.
 	for name, npm := range map[string]route{
 		"answers 404":        {status: 404, body: `{"error": "Not found"}`},
 		"lists no version":   npmBrowser(map[string]string{}),
@@ -318,8 +319,10 @@ func TestSDKsFailsWhenTheRegistryListsNoRelease(t *testing.T) {
 		c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npm})
 		prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: json.RawMessage(`{"format":1}`)}}}
 
-		if got, err := c.sdks(context.Background(), prev, shipped()); err == nil || !strings.Contains(err.Error(), "npm:@pug-sh/browser") {
-			t.Errorf("sdks when npm %s, with 0.1.8 published = %v, %v; want an error naming npm:@pug-sh/browser", name, got, err)
+		got, err := c.sdks(context.Background(), prev, shipped())
+		if err == nil || !strings.Contains(err.Error(), "npm:@pug-sh/browser") || !strings.Contains(err.Error(), "leo.yaml") ||
+			!strings.Contains(err.Error(), "every release was taken off it") {
+			t.Errorf("sdks when npm %s, with 0.1.8 published = %v, %v; want an error naming npm:@pug-sh/browser and both causes", name, got, err)
 		}
 	}
 }
