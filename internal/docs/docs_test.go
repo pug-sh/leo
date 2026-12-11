@@ -403,8 +403,9 @@ func TestRunKeepsPinsWhenCollectionFails(t *testing.T) {
 		`dry-run: leo: open issue "Compatibility data collection failed"`,
 		"    | I couldn't collect the SDK compatibility data for the docs:\n",
 		"403 Forbidden",
-		"    | The version bumps still go out, and the pull request keeps the data it had. If I can't read that data, "+
-			"they go out without it, and the next run that collects reads it again from the sources.\n",
+		"    | The version bumps still go out, with the data the pull request had. If I can't read that data, "+
+			"or can't read main's while no pull request is open, they go out without it, "+
+			"and the next run that collects reads it again from the sources.\n",
 		"dry-run: docs: write 2 changed files on top of tree maintree",
 		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
 		"    | - sdk-android [0.3.1]("+released+"), from 0.2.1, 0.3.0: `"+android+"`, `"+props+"`\n",

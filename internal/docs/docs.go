@@ -457,8 +457,9 @@ func reportData(ctx context.Context, c *gh.Client, err error, runURL string) err
 	text := gh.Unmarked(err.Error())
 	fence := gh.CodeFence(text)
 	summary := fmt.Sprintf("I couldn't collect the SDK compatibility data for the docs:\n\n%s\n%s\n%s\n\n"+
-		"The version bumps still go out, and the pull request keeps the data it had. If I can't read that data, "+
-		"they go out without it, and the next run that collects reads it again from the sources.", fence, text, fence)
+		"The version bumps still go out, with the data the pull request had. If I can't read that data, "+
+		"or can't read main's while no pull request is open, they go out without it, "+
+		"and the next run that collects reads it again from the sources.", fence, text, fence)
 	key := sha256.Sum256([]byte(err.Error()))
 	return compatFailures.Report(ctx, c, hex.EncodeToString(key[:8]), summary, runURL, "")
 }
