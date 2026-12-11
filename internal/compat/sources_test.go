@@ -262,6 +262,9 @@ func TestRequestsRetryFaultsThatPass(t *testing.T) {
 		"POST /buf.registry.module.v1.CommitService/GetCommits": {faults: []int{504, 0}, status: 200, check: checkBody,
 			body: `{"commits": [{"createTime": "2026-11-16T22:25:16Z", "sourceControlUrl": ""}]}`},
 	})
+	// A connection of its own for each request: when a reused one drops, the transport sends a
+	// GET or a HEAD again itself, and do wouldn't be what retried it.
+	s.http.Transport = &http.Transport{DisableKeepAlives: true}
 	ctx := context.Background()
 	if got, err := s.published(ctx, "npm:@pug-sh/browser", nil); err != nil || len(got) != 1 {
 		t.Errorf("published(npm) = %q, %v; want 0.1.0", publishedLines(got), err)
