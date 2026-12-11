@@ -157,9 +157,10 @@ type dataFile struct {
 const unlisted = "changes I can't list, since I can't read this data"
 
 // collectData collects the compatibility data on top of the copy on Leo's branch, which has what
-// Leo's last run collected, or on main's without one. If collecting fails, the data stays as it
-// was: the branch's copy, or main's. A copy on main that can't be read fails the collection, and
-// one on the branch that can't be read leaves main's to collect on.
+// Leo's last run collected, or on main's without one. If collecting fails, the data is the copy it
+// would have collected on. A copy on main that can't be read fails the collection, and one on the
+// branch that can't be read leaves main's to collect on: a bump then goes out without the branch's
+// data, which the next run that collects reads again from the sources.
 func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoints, base, tip string) *dataFile {
 	d := &dataFile{path: cfg.Compatibility.File}
 	var mainErr error
@@ -167,8 +168,8 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	branch, onBranch, branchErr := c.FileAt(ctx, Repo, syncBranch, d.path)
 	d.unread = branchErr != nil
 	if mainErr != nil {
-		// Without main's copy there's nothing to collect on or to compare with, so the data stays
-		// as the branch has it.
+		// Without main's copy, its format can't be checked, so collecting on the branch's copy
+		// could put an older format over a newer Leo's: the data stays as the branch has it.
 		d.err = errors.Join(mainErr, branchErr)
 		if onBranch {
 			d.next, d.changes = branch, []string{unlisted}
@@ -444,7 +445,8 @@ func reportData(ctx context.Context, c *gh.Client, err error, runURL string) err
 	text := gh.Unmarked(err.Error())
 	fence := gh.CodeFence(text)
 	summary := fmt.Sprintf("I couldn't collect the SDK compatibility data for the docs:\n\n%s\n%s\n%s\n\n"+
-		"The version bumps still go out. The data stays as it was until a run succeeds.", fence, text, fence)
+		"The version bumps still go out, and the pull request keeps the data it had. If I can't read that data, "+
+		"they go out without it, and the next run that collects reads it again from the sources.", fence, text, fence)
 	key := sha256.Sum256([]byte(err.Error()))
 	return compatFailures.Report(ctx, c, hex.EncodeToString(key[:8]), summary, runURL, "")
 }

@@ -402,7 +402,8 @@ func TestRunKeepsPinsWhenCollectionFails(t *testing.T) {
 		`dry-run: leo: open issue "Compatibility data collection failed"`,
 		"    | I couldn't collect the SDK compatibility data for the docs:\n",
 		"403 Forbidden",
-		"    | The version bumps still go out. The data stays as it was until a run succeeds.\n",
+		"    | The version bumps still go out, and the pull request keeps the data it had. If I can't read that data, "+
+			"they go out without it, and the next run that collects reads it again from the sources.\n",
 		"dry-run: docs: write 2 changed files on top of tree maintree",
 		`dry-run: docs: open pull request "Bump SDK versions in the docs" from leo/sdk-versions`,
 		"    | - sdk-android [0.3.1]("+released+"), from 0.2.1, 0.3.0: `"+android+"`, `"+props+"`\n",
@@ -546,6 +547,33 @@ func TestRunKeepsTheBranchDataWhenMainsCantBeRead(t *testing.T) {
 		`dry-run: docs#7: update to "Bump SDK versions in the docs"`,
 		"    | Updates `src/data/compatibility.json`, which the compatibility page reads:\n    | \n    | - changes I can't list, since I can't read this data\n",
 	)
+}
+
+func TestRunSendsBumpsWithoutDataItCantRead(t *testing.T) {
+	// GitHub serves neither copy of the data while sdk-android 0.3.1 is due: the bump goes out on
+	// top of main, without the data on Leo's branch, which a run that collects reads again.
+	s := ghtest.New(t)
+	docsAt(s, "v0.3.1", androidPage("0.3.0"), propsPage("0.2.1", "0.1.0"))
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref="+tip, 500, `{"message": "Server Error"}`)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+dataPath+"?ref=leo/sdk-versions", 500, `{"message": "Server Error"}`)
+	s.REST("GET", "/repos/pug-sh/docs/pulls", 200, `[{"number": 7, "title": "Update SDK compatibility data in the docs", "user": {"login": "leo-the-pug[bot]"}}]`)
+	s.REST("GET", "/repos/pug-sh/docs/git/ref/heads/leo/sdk-versions", 200, `{"object": {"sha": "branchtip"}}`)
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+props+"?ref=branchtip", 200, file(propsPage("0.2.1", "0.1.0")))
+	s.REST("GET", "/repos/pug-sh/docs/contents/"+android+"?ref=branchtip", 200, file(androidPage("0.3.0")))
+	s.REST("GET", "/repos/pug-sh/docs/compare/main...leo/sdk-versions", 200, `{"commits": [{"sha": "c1", "author": {"login": "leo-the-pug[bot]"}}]}`)
+	s.REST("GET", "/repos/pug-sh/docs/compare/"+tip+"...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/docs/git/commits/"+tip, 200, `{"sha": "`+tip+`", "tree": {"sha": "maintree"}}`)
+	s.REST("GET", "/repos/pug-sh/leo/issues", 200, `[]`)
+	out := runWith(t, s, pinsAndDataCfg, compat.Endpoints{})
+	checkOutput(t, out,
+		`dry-run: leo: open issue "Compatibility data collection failed"`,
+		"they go out without it, and the next run that collects reads it again from the sources.\n",
+		"dry-run: docs: write 2 changed files on top of tree maintree",
+		`dry-run: docs: commit "Bump SDK versions in the docs" on top of 11111111`,
+		"dry-run: docs: force leo/sdk-versions to",
+		`dry-run: docs#7: update to "Bump SDK versions in the docs"`,
+	)
+	checkNotInOutput(t, out, "Updates `src/data/compatibility.json`")
 }
 
 func TestRunCollectsOnMainWhenLeosBranchCantBeRead(t *testing.T) {
