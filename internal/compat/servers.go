@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/pug-sh/leo/internal/gh"
 )
 
@@ -83,7 +85,8 @@ func (c *Collector) server(ctx context.Context, tag gh.Tag, version string) (Ser
 
 // captures lists the SDK captures pug has at tag, as <repo>/<version>, or nil if it has no
 // capture directory. A capture with a bundles.json counts only when every capture it names is
-// there too, and a bundles.json that names none, or something that isn't a capture, fails.
+// there too, which one of a prerelease never is, and a bundles.json that names none, or something
+// that isn't an SDK repo and its version, fails.
 func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) {
 	sha, err := c.gh.DirSHA(ctx, ServerRepo, tag, capturesDir)
 	if err != nil || sha == "" {
@@ -135,8 +138,9 @@ func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) 
 	return tested, nil
 }
 
-// bundled reports whether every capture a bundles.json names is among found. One that names no
-// capture, or something that can't be one, is an error: it could never count.
+// bundled reports whether every capture a bundles.json names is among found, which one of a
+// prerelease never is, since the data has releases only. A bundles.json that names no capture, or
+// something that isn't an SDK repo and its version, is broken, and an error.
 func (c *Collector) bundled(ctx context.Context, tag, capture, sha string, found []string) (bool, error) {
 	data, err := c.gh.Blob(ctx, ServerRepo, sha)
 	if err != nil {
@@ -152,11 +156,12 @@ func (c *Collector) bundled(ctx context.Context, tag, capture, sha string, found
 	}
 	complete := true
 	for _, repo := range slices.Sorted(maps.Keys(named)) {
-		version, ok := releaseVersion(named[repo])
+		pre := semver.Prerelease("v" + strings.TrimPrefix(named[repo], "v"))
+		version, ok := releaseVersion(strings.TrimSuffix(named[repo], pre))
 		if !ok || !captureRepo.MatchString(repo) {
-			return false, fmt.Errorf("%s: %q: %q isn't an SDK repo and its release", file, repo, named[repo])
+			return false, fmt.Errorf("%s: %q: %q isn't an SDK repo and its version", file, repo, named[repo])
 		}
-		if !slices.Contains(found, repo+"/"+version) {
+		if pre != "" || !slices.Contains(found, repo+"/"+version) {
 			complete = false
 		}
 	}

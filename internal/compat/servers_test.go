@@ -92,6 +92,25 @@ func TestServersSkipsReactNativeWithoutBothBundles(t *testing.T) {
 	}
 }
 
+func TestServersSkipsReactNativeBundlingAPrerelease(t *testing.T) {
+	// A capture that bundles a prerelease never counts, since the data has releases only, but its
+	// bundles.json isn't broken: the capture is left out, and the collection doesn't fail, which
+	// for a tag, read once, would be on every run.
+	g := ghtest.New(t)
+	tagsQuery(g, "pug", fakeTag{"v0.0.72", commitB, "2026-12-01T10:00:00Z"})
+	v72(g, v72Captures...)
+	g.REST("GET", "/repos/pug-sh/pug/git/blobs/"+blobSHA("sdk-react-native/0.2.0/bundles.json"), 200, `{"sdk-android": "0.4.0-rc.1", "sdk-ios": "0.3.0"}`)
+	c := newTestCollector(t, g, nil, imageRoutes(map[string]int{"0.0.72": 200}))
+
+	got, err := c.servers(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sdk-android/0.4.0", "sdk-go/0.1.0", "sdk-ios/0.3.0"}; len(got) != 1 || !slices.Equal(got[0].Tested, want) {
+		t.Errorf("servers = %q, want tested %q", serverLines(got), want)
+	}
+}
+
 func TestServersRechecksOnlyUnshipped(t *testing.T) {
 	// Only the tags and 0.0.69's image are served: any other read fails the test.
 	g := ghtest.New(t)
@@ -172,14 +191,17 @@ func TestServersCountsOnlyCaptureDirectories(t *testing.T) {
 }
 
 func TestServersRejectsMalformedBundles(t *testing.T) {
-	// A bundles.json that names no capture, or something that can't be one, could never count:
-	// it's broken, so it fails, rather than leave react-native's capture out without a word.
+	// A bundles.json that names no capture, or something that isn't an SDK repo and its version,
+	// is broken: it fails, rather than leave react-native's capture out without a word.
 	for name, bundles := range map[string]string{
-		"not JSON":      `{"sdk-android": `,
-		"null":          `null`,
-		"empty":         `{}`,
-		"not a repo":    `{"android": "0.4.0", "sdk-ios": "0.3.0"}`,
-		"not a release": `{"sdk-android": "latest", "sdk-ios": "0.3.0"}`,
+		"not JSON":       `{"sdk-android": `,
+		"null":           `null`,
+		"empty":          `{}`,
+		"not a repo":     `{"android": "0.4.0", "sdk-ios": "0.3.0"}`,
+		"not a version":  `{"sdk-android": "latest", "sdk-ios": "0.3.0"}`,
+		"a short one":    `{"sdk-android": "0.4", "sdk-ios": "0.3.0"}`,
+		"a broken one":   `{"sdk-android": "0.4.0-", "sdk-ios": "0.3.0"}`,
+		"with build tag": `{"sdk-android": "0.4.0+1", "sdk-ios": "0.3.0"}`,
 	} {
 		g := ghtest.New(t)
 		tagsQuery(g, "pug", fakeTag{"v0.0.72", commitB, "2026-12-01T10:00:00Z"})
