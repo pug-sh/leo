@@ -2,6 +2,7 @@ package compat
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -259,18 +260,46 @@ func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
 	// npm doesn't list 0.1.9 anymore, but it was published, so it stays so.
 	g := ghtest.New(t)
 	sdkRepos(g, "sdk-browser")
-	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.9", commitB, "2026-11-30T10:00:00Z"})
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"}, fakeTag{"v0.1.9", commitB, "2026-11-30T10:00:00Z"})
 	fileAt(g, "sdk-browser", "v0.1.9", "protocol.json", `{"format": 1}`)
 	fileAt(g, "sdk-browser", "v0.1.9", "go.mod", "")
-	c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{})})
-	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true}}}
+	c := newTestCollector(t, g, sdkConfig(t), map[string]route{
+		"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z"}),
+	})
+	prev := map[string][]Release{"sdk-browser": {
+		{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: json.RawMessage(`{"format":1}`)},
+		{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true},
+	}}
 
 	got, err := c.sdks(context.Background(), prev, shipped())
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkReleases(t, got, "sdk-browser",
+		`0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`,
 		`0.1.9 2026-11-30T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`)
+}
+
+func TestSDKsFailsWhenTheRegistryListsNoRelease(t *testing.T) {
+	// npm answers 404 for a package it doesn't have, which reads as nothing published yet. That
+	// can't be so once the data has a release published there: leo.yaml names the wrong package,
+	// or it moved, and every new release would read as unpublished.
+	for name, npm := range map[string]route{
+		"answers 404":        {status: 404, body: `{"error": "Not found"}`},
+		"lists no version":   npmBrowser(map[string]string{}),
+		"lists a prerelease": npmBrowser(map[string]string{"0.0.0-stage": "2026-11-20T10:00:00.000Z"}),
+	} {
+		g := ghtest.New(t)
+		sdkRepos(g, "sdk-browser")
+		tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
+		fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
+		c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npm})
+		prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: json.RawMessage(`{"format":1}`)}}}
+
+		if got, err := c.sdks(context.Background(), prev, shipped()); err == nil || !strings.Contains(err.Error(), "npm:@pug-sh/browser") {
+			t.Errorf("sdks when npm %s, with 0.1.8 published = %v, %v; want an error naming npm:@pug-sh/browser", name, got, err)
+		}
+	}
 }
 
 func TestSDKsNeedProtoCommit(t *testing.T) {
