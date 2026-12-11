@@ -595,6 +595,8 @@ func TestDescribe(t *testing.T) {
 	}{
 		{"a new release", old, dataOf(t, "sdk-go", "0.0.1", "0.0.2"), []string{"sdk-go 0.0.2"}},
 		{"written another way", old, []byte(strings.ReplaceAll(string(old), "  ", "\t")), []string{"no release changed, only how the file is written"}},
+		// No line names a time that moved: this one mustn't pass for the file written another way.
+		{"a change no line names", old, []byte(strings.Replace(string(old), "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z", 1)), []string{"changes that only the diff shows"}},
 		{"a format this leo can't read", []byte(`{"format": 2}`), old, []string{"changes I can't list, since I can't read this data"}},
 	} {
 		if got := describe(c.main, c.now); !slices.Equal(got, c.want) {

@@ -223,7 +223,14 @@ func describe(main, next []byte) []string {
 	if changes := compat.Changes(was, now); len(changes) > 0 {
 		return changes
 	}
-	return []string{"no release changed, only how the file is written"}
+	// Changes names no line, so either the copies differ only in how they're written, which
+	// writing both as Leo does shows, or in a way that no line names.
+	a, errA := was.Marshal()
+	b, errB := now.Marshal()
+	if errA == nil && errB == nil && bytes.Equal(a, b) {
+		return []string{"no release changed, only how the file is written"}
+	}
+	return []string{"changes that only the diff shows"}
 }
 
 // lines describes the data that the pull request carries, a line each, and is empty if it

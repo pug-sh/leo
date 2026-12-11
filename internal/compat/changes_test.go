@@ -72,19 +72,40 @@ func TestChangesListsWhatMoved(t *testing.T) {
 
 func TestChangesCoversTheRest(t *testing.T) {
 	// The other edits a run can make, so a pull request never carries a change it doesn't name.
+	// sdk-browser 0.1.9 was published before its tag came. sdk-ruby's first servers move: an
+	// earlier server shipped since with 0.2.0's protos, and v0.0.70's tag, the only one with
+	// 0.3.0's, is gone.
+	on := func(first string) *BuiltFrom {
+		return &BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, FirstServer: first, How: "source"}
+	}
 	base := &Data{
 		BeforeProtocol: map[string][]string{"sdk-go": {"sdk.events.v1"}},
 		SDKs: map[string][]Release{
-			"sdk-go":  {{Version: "0.1.1", Tagged: true, Published: true, Retracted: true}},
-			"sdk-old": {{Version: "0.0.1", Tagged: true, Published: true}},
+			"sdk-browser": {{Version: "0.1.9", Published: true}},
+			"sdk-go":      {{Version: "0.1.1", Tagged: true, Published: true, Retracted: true}},
+			"sdk-old":     {{Version: "0.0.1", Tagged: true, Published: true}},
+			"sdk-ruby": {
+				{Version: "0.2.0", Tagged: true, Published: true, BuiltFrom: on("0.0.70")},
+				{Version: "0.3.0", Tagged: true, Published: true, BuiltFrom: on("0.0.70")},
+			},
 		},
 	}
 	next := &Data{
 		BeforeProtocol: map[string][]string{"sdk-go": {"sdk.profiles.v1", "sdk.events.v1"}, "sdk-node": {"sdk.events.v1"}},
-		SDKs:           map[string][]Release{"sdk-go": {{Version: "0.1.1", Tagged: true, Published: true}}},
+		SDKs: map[string][]Release{
+			"sdk-browser": {{Version: "0.1.9", Tagged: true, Published: true, Protocol: []byte(`{"format":1}`)}},
+			"sdk-go":      {{Version: "0.1.1", Tagged: true, Published: true}},
+			"sdk-ruby": {
+				{Version: "0.2.0", Tagged: true, Published: true, BuiltFrom: on("0.0.69")},
+				{Version: "0.3.0", Tagged: true, Published: true, BuiltFrom: on("")},
+			},
+		},
 	}
 	checkChanges(t, base, next,
+		"sdk-browser 0.1.9 got its tag",
 		"sdk-go 0.1.1 no longer retracted",
+		"sdk-ruby 0.2.0 now needs v0.0.69, instead of v0.0.70",
+		"sdk-ruby 0.3.0 now waits for a server with its protos, instead of v0.0.70",
 		"sdk-old: no longer a public pug-sdk repo, so its releases are gone",
 		"sdk-go before_protocol: sdk.events.v1, sdk.profiles.v1",
 		"sdk-node before_protocol: sdk.events.v1",
