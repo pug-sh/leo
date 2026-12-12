@@ -14,7 +14,15 @@ import (
 )
 
 type Config struct {
-	Repos map[string]Repo `yaml:"repos"`
+	// Compatibility says where leo docs keeps the SDK compatibility data. Without it, leo docs
+	// collects none.
+	Compatibility *Compatibility  `yaml:"compatibility"`
+	Repos         map[string]Repo `yaml:"repos"`
+}
+
+// Compatibility is where the SDK compatibility data lives in pug-sh/docs.
+type Compatibility struct {
+	File string `yaml:"file"`
 }
 
 type Repo struct {
@@ -32,6 +40,14 @@ type Repo struct {
 	Install string `yaml:"install"`
 	// Docs lists the places in pug-sh/docs that name the repo's latest release, for leo docs.
 	Docs []DocsPin `yaml:"docs"`
+	// Registry is where people install the SDK's releases, for the compatibility data:
+	// npm:<package>, maven:<group>:<artifact>, pub:<package> or gem:<gem>, or tags when the git
+	// tag is the release.
+	Registry string `yaml:"registry"`
+	// BeforeProtocol lists the packages the SDK's releases from before its protocol.json call.
+	// Only always-on packages a server serves belong in it, and it's frozen: a release that calls
+	// a package the SDK never called before must carry protocol.json.
+	BeforeProtocol []string `yaml:"before_protocol"`
 }
 
 // DocsPin is text in a file of pug-sh/docs that names a release: Pin, with {version} where the
@@ -73,6 +89,9 @@ func Parse(data []byte) (*Config, error) {
 
 func (c *Config) check() error {
 	var errs []error
+	if c.Compatibility != nil && c.Compatibility.File == "" {
+		errs = append(errs, errors.New("compatibility needs a file"))
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Repos)) {
 		r := c.Repos[name]
 		if r.Install != "" && strings.Count(r.Install, Placeholder) != 1 {
@@ -83,8 +102,23 @@ func (c *Config) check() error {
 				errs = append(errs, fmt.Errorf("%s: each docs entry needs a file, and a pin with %s once", name, Placeholder))
 			}
 		}
+		if r.Registry != "" && !validRegistry(r.Registry) {
+			errs = append(errs, fmt.Errorf("%s: registry %q isn't npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem> or tags", name, r.Registry))
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// registryParts is how many parts, after its kind, each registry names.
+var registryParts = map[string]int{"npm": 1, "gem": 1, "pub": 1, "maven": 2}
+
+func validRegistry(registry string) bool {
+	if registry == "tags" {
+		return true
+	}
+	kind, name, _ := strings.Cut(registry, ":")
+	parts := strings.Split(name, ":")
+	return len(parts) == registryParts[kind] && !slices.Contains(parts, "")
 }
 
 func (c *Config) Repo(name string) Repo {

@@ -2,9 +2,9 @@
 
 <img src="assets/leo.jpg" alt="Leo the pug" width="160" align="right">
 
-Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, and the SDK versions in the docs.
+Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, and the SDK versions and compatibility data in the docs.
 
-Leo never merges anything, and it only edits what it created (its issues, pull requests and comments) plus Inbox items. It covers the public repos in pug-sh that aren't archived or forks, and for `leo docs`, the private docs repo. Every run recomputes from GitHub, so a rerun or a missed run does no harm.
+Leo never merges anything, and it only edits what it created (its issues, pull requests and comments) plus Inbox items. It covers the public repos in pug-sh that aren't archived or forks, and for `leo docs`, the private docs repo. Every run recomputes from GitHub, so a rerun or a missed run does no harm. The one exception is the compatibility data, which keeps what it learned about each release tag, since tags don't change: a tag already in the data file is read again only for what can still change, such as the retractions in an SDK's newest `go.mod`.
 
 ## Commands
 
@@ -13,7 +13,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 | `leo inbox` | every 15 minutes | Adds every open issue and non-draft pull request to Inbox, fills empty fields, unarchives items reopened since they were archived, and keeps CI current on pull requests. |
 | `leo security` | every 15 minutes | Opens one issue per repo and advisory whose Dependabot or OSV-Scanner alerts no pull request covers, an hour after the oldest alert. Closes it once pull requests cover the alerts or none is open. |
 | `leo release` | every 15 minutes | Keeps one reminder per repo of the changes on main that ship but aren't released, once the oldest is a day old, with a draft of the release notes. Closes it when a release covers main. |
-| `leo docs` | every 15 minutes | Keeps one `Bump SDK versions in the docs` pull request in pug-sh/docs that moves its install snippets and examples to each SDK's latest release. Closes it once the docs' main has them. |
+| `leo docs` | every 15 minutes | Keeps one pull request in pug-sh/docs that moves its install snippets and examples to each SDK's latest release, and updates `src/data/compatibility.json`, the data its compatibility page reads. Closes it once the docs' main has them. |
 | `leo doctor` | every 15 minutes | Keeps one "Repo hygiene" issue in this repo listing what the public repos lack: the `pug-sdk` topic on an `sdk-` repo, a `dependabot.yml` that updates each ecosystem monthly with its minor and patch updates grouped, the OSV-Scanner workflow, and Dependabot alerts and security updates. It closes the issue once nothing's left. |
 | `leo protos plan` | from pug's buf-ci, daily | Lists the SDKs whose `proto/` differs from `buf.build/pugsh/pug:main`. |
 | `leo protos sync` | per drifted SDK | Pushes the SDK's codegen to `leo/sync-protos` and opens or updates a `Sync protos to <commit>` pull request. |
@@ -79,6 +79,8 @@ pug-sh/docs names each SDK's version in its install snippets, such as `implement
 
 When a pin is no longer in its file, because someone rewrote the snippet or a file moved, Leo opens a `Docs version bump failed` issue in this repo, which is public and on Inbox, and closes it once every pin is found again. When an SDK adds a pin to the docs, add it to `leo.yaml`. The branch and its pull request follow the same rules as the proto and device-name syncs: Leo leaves a branch someone else committed to, comments once for each new set of versions, and closes its pull request once main has the versions.
 
+The same pull request carries `src/data/compatibility.json`, which says which SDK releases work with which pug releases, for the docs' compatibility page. Leo is its only writer. For each release tag of pug, it records whether the server images shipped, the tag's `protocol.json` and the SDK captures tested against it. For each SDK release, from its tags and its registry (`registry` in `leo.yaml`), it records whether it's tagged, published and retracted, and the tag's `protocol.json`, or for a release from before `protocol.json`, the pug release that first shipped the protos its Makefile pins. A tag's facts are read once: a run builds on the copy on `leo/sdk-versions`, or main's without one, reads what's new, and rechecks only what can still change, such as whether images shipped, a release reached its registry, or the newest tag's `go.mod` retracts one. A pull request with no version bumps is titled `Update SDK compatibility data in the docs`, and both kinds list the data's changes. When collecting fails, for instance because a registry is down, the version bumps still go out, and Leo opens a `Compatibility data collection failed` issue in this repo, which it closes after the next run that collects. Before it gives up, it sends a registry, ghcr.io or Buf request that failed again, twice at most, and tries the whole collection once more. The pull request keeps the data it had; when Leo can't read that copy, or main's while no pull request is open, a bump goes out without it, and the next run that collects reads it again from the sources.
+
 ## Device names
 
 pug names devices from tables it generates: `internal/devicenames/android_gen.go` from Google's list of Play-certified devices, and `internal/devicenames/apple_gen.go` from AppleDB. `devices.yml` refreshes them every Monday in two jobs, as `sync.yml` does for protos. The generate job has no secrets and a read-only token: it runs `make device-names` on pug's main and uploads the diff and the end of its log. The push job runs no pug tooling. With an App token for pug alone, it commits the diff to `leo/device-names` through the API, so the commit is signed, and opens or updates a `Sync device names` pull request.
@@ -97,7 +99,11 @@ Per-repo overrides:
 - `codegen`: the `bun`, `node` and `protoc` versions for an SDK's codegen job, where its CI differs from `sync.yml`'s defaults.
 - `install`: how to install a release, with `{version}` where the version goes, for the draft release notes' Install line.
 - `docs`: the pins of the SDK's version in pug-sh/docs, for `leo docs`: each a `file` and a `pin`, the text around the version with `{version}` in its place.
+- `registry`: where an SDK's releases are published, for the compatibility data: `npm:<package>`, `gem:<gem>`, `pub:<package>`, `maven:<group>:<artifact>`, or `tags` for an SDK whose tags are its releases. With `compatibility` on, an SDK with release tags needs one.
+- `before_protocol`: the proto packages that an SDK release from before `protocol.json` uses, which the compatibility page assumes it needs.
 - `skip_protos`: leaves an SDK out of proto syncs, for while a branch of its own carries one, or for an SDK whose pin follows another SDK's rather than pug's main, as sdk-react-native's follows the native SDKs it bundles.
+
+At the top level, `compatibility` turns the compatibility data on for `leo docs`, with `file`, its path in pug-sh/docs.
 
 ## Workflows
 

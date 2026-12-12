@@ -57,6 +57,53 @@ func (c *Client) SubtreeSHA(ctx context.Context, repo, commit, dir string) (stri
 	return "", nil
 }
 
+// DirSHA returns the tree of the directory at path in ref, which may be nested, or "" if there's
+// none. It lists path's parent through the contents API: a parent that's missing, a 404, or that
+// doesn't list path means none, and any other failure is an error. The contents API lists 1,000
+// entries at most, so the parent must hold fewer.
+func (c *Client) DirSHA(ctx context.Context, repo, ref, path string) (string, error) {
+	parent := ""
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		parent = path[:i]
+	}
+	_, entries, _, err := c.rest.Repositories.GetContents(ctx, Org, repo, parent, &github.RepositoryContentGetOptions{Ref: ref})
+	if isStatus(err, 404) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: list %s at %s: %w", repo, parent, Short(ref), err)
+	}
+	for _, e := range entries {
+		if e.GetPath() == path && e.GetType() == "dir" {
+			return e.GetSHA(), nil
+		}
+	}
+	return "", nil
+}
+
+// TreeEntry is one file or directory in a tree listing.
+type TreeEntry struct {
+	Path string
+	Type string
+	SHA  string
+}
+
+// Tree lists the tree sha and everything below it. It fails if GitHub truncated the listing.
+func (c *Client) Tree(ctx context.Context, repo, sha string) ([]TreeEntry, error) {
+	tree, _, err := c.rest.Git.GetTree(ctx, Org, repo, sha, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s: read tree %s: %w", repo, Short(sha), err)
+	}
+	if tree.GetTruncated() {
+		return nil, fmt.Errorf("%s: tree %s is too large for GitHub to list at once", repo, Short(sha))
+	}
+	entries := make([]TreeEntry, len(tree.Entries))
+	for i, e := range tree.Entries {
+		entries[i] = TreeEntry{Path: e.GetPath(), Type: e.GetType(), SHA: e.GetSHA()}
+	}
+	return entries, nil
+}
+
 // Files returns the blob of each file directly in dir at ref, by path. It's empty when dir doesn't
 // exist.
 func (c *Client) Files(ctx context.Context, repo, ref, dir string) (map[string]string, error) {
