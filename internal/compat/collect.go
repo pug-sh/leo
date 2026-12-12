@@ -1,9 +1,9 @@
 package compat
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"regexp"
@@ -98,7 +98,7 @@ func (c *Collector) beforeProtocol() (map[string][]string, error) {
 // protocol returns the protocol.json at the root of repo at ref, compacted, or nil if there's
 // none. One that isn't JSON, or has a format this leo doesn't read, is an error: storing it would
 // put on the page what the page can't read.
-func (c *Collector) protocol(ctx context.Context, repo, ref string) (json.RawMessage, error) {
+func (c *Collector) protocol(ctx context.Context, repo, ref string) (jsontext.Value, error) {
 	data, ok, err := c.gh.FileAt(ctx, repo, ref, protocolFile)
 	if err != nil || !ok {
 		return nil, err
@@ -112,9 +112,9 @@ func (c *Collector) protocol(ctx context.Context, repo, ref string) (json.RawMes
 	if head.Format != protocolFormat {
 		return nil, fmt.Errorf("%s: %s at %s has format %d, and this leo reads only format %d", repo, protocolFile, ref, head.Format, protocolFormat)
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, data); err != nil {
+	compact := jsontext.Value(data)
+	if err := compact.Compact(); err != nil {
 		return nil, fmt.Errorf("%s: %s at %s: %w", repo, protocolFile, ref, err)
 	}
-	return compact.Bytes(), nil
+	return compact, nil
 }

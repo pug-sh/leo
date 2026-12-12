@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -202,7 +202,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // writePlan prints the sync matrix and, in a workflow, sets it as the step's outputs.
 func writePlan(out io.Writer, bsr protos.BSRCommit, targets []protos.Target) error {
-	matrix, err := json.Marshal(append([]protos.Target{}, targets...))
+	// No targets marshal as [], which the workflow's sync job skips on.
+	matrix, err := json.Marshal(targets)
 	if err != nil {
 		return err
 	}

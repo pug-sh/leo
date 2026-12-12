@@ -1,8 +1,11 @@
 package compat
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,7 +96,7 @@ func sampleData() *Data {
 				Version:  "0.0.10",
 				Time:     time.Date(2026, 8, 1, 17, 30, 0, 500_000_000, ist),
 				Shipped:  true,
-				Protocol: json.RawMessage(`{"format":1,"packages":{"sdk.events.v1":{"minor":1,"status":"served","configurable":"S3 & MinIO"}}}`),
+				Protocol: jsontext.Value(`{"format":1,"packages":{"sdk.events.v1":{"minor":1,"status":"served","configurable":"S3 & MinIO"}}}`),
 				Tested:   []string{"sdk-go/0.1.0", "sdk-browser/0.0.10", "sdk-browser/0.0.9"},
 			},
 			{Version: "0.0.9", Time: time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)},
@@ -105,7 +108,7 @@ func sampleData() *Data {
 					Time:      time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC),
 					Tagged:    true,
 					Published: true,
-					Protocol:  json.RawMessage(`{"format":1,"requires":{"sdk.events.v1":1},"optional":{}}`),
+					Protocol:  jsontext.Value(`{"format":1,"requires":{"sdk.events.v1":1},"optional":{}}`),
 				},
 				{
 					Version:   "0.0.3",
@@ -157,6 +160,46 @@ func TestParseRoundTrip(t *testing.T) {
 	}
 	if string(got) != golden {
 		t.Errorf("Marshal(Parse(golden)) =\n%s\nwant\n%s", got, golden)
+	}
+}
+
+// The golden file has one repo, so it can't tell maps sorted by key from maps in a lucky order.
+func TestMarshalSortsRepos(t *testing.T) {
+	repos := []string{"sdk-ruby", "sdk-android", "sdk-node", "sdk-browser", "sdk-go", "sdk-flutter", "sdk-ios", "sdk-crawlers"}
+	d := &Data{Format: Format, BeforeProtocol: map[string][]string{}, SDKs: map[string][]Release{}}
+	for _, repo := range repos {
+		d.BeforeProtocol[repo] = []string{"sdk.events.v1"}
+		d.SDKs[repo] = []Release{{Version: "0.0.1", Tagged: true}}
+	}
+	first, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The repos are the keys one level down: before_protocol's, then sdks'.
+	var got []string
+	for _, m := range regexp.MustCompile(`(?m)^    "([^"]+)":`).FindAllStringSubmatch(string(first), -1) {
+		got = append(got, m[1])
+	}
+	sorted := slices.Sorted(slices.Values(repos))
+	if want := slices.Concat(sorted, sorted); !slices.Equal(got, want) {
+		t.Errorf("Marshal lists the repos as %v, want %v", got, want)
+	}
+	for range 10 {
+		if again, err := d.Marshal(); err != nil || string(again) != string(first) {
+			t.Fatalf("a later Marshal = %v, and differs: %v", err, string(again) != string(first))
+		}
+	}
+}
+
+// A protocol.json string keeps the escapes pug wrote it with, as the golden file keeps its &.
+func TestMarshalKeepsProtocolStrings(t *testing.T) {
+	d := &Data{Format: Format, Servers: []Server{{Version: "0.0.1", Protocol: jsontext.Value(`{"note":"S3 \/ MinIO"}`)}}}
+	got, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"note": "S3 \/ MinIO"`; !strings.Contains(string(got), want) {
+		t.Errorf("Marshal =\n%s\nwant it to hold %s", got, want)
 	}
 }
 

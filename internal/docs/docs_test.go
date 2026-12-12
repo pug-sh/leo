@@ -3,7 +3,8 @@ package docs
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -116,7 +117,7 @@ func dataOf(t *testing.T, repo string, versions ...string) []byte {
 	t.Helper()
 	d := &compat.Data{Format: compat.Format, SDKs: map[string][]compat.Release{}}
 	for _, v := range versions {
-		d.SDKs[repo] = append(d.SDKs[repo], compat.Release{Version: v, Time: tagTime, Tagged: true, Published: true, Protocol: json.RawMessage(protocol)})
+		d.SDKs[repo] = append(d.SDKs[repo], compat.Release{Version: v, Time: tagTime, Tagged: true, Published: true, Protocol: jsontext.Value(protocol)})
 	}
 	data, err := d.Marshal()
 	if err != nil {

@@ -2,7 +2,7 @@ package compat
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strings"
@@ -289,7 +289,7 @@ func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
 		"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z"}),
 	})
 	prev := map[string][]Release{"sdk-browser": {
-		{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: json.RawMessage(`{"format":1}`)},
+		{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: jsontext.Value(`{"format":1}`)},
 		{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true},
 	}}
 
@@ -317,7 +317,7 @@ func TestSDKsFailsWhenTheRegistryListsNoRelease(t *testing.T) {
 		tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
 		fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
 		c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npm})
-		prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: json.RawMessage(`{"format":1}`)}}}
+		prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: jsontext.Value(`{"format":1}`)}}}
 
 		got, err := c.sdks(context.Background(), prev, shipped())
 		if err == nil || !strings.Contains(err.Error(), "npm:@pug-sh/browser") || !strings.Contains(err.Error(), "leo.yaml") ||
