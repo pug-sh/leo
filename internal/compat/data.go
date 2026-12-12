@@ -19,7 +19,8 @@ import (
 const Format = 1
 
 // Data is the data file, which leo docs alone writes. Fields are declared in the order of their
-// JSON names, format first, so the file's keys come out sorted.
+// JSON names, format first, so the file's keys come out sorted, except inside a protocol, which
+// keeps protocol.json's order.
 type Data struct {
 	Format int `json:"format"`
 	// BeforeProtocol is, by SDK repo, the packages its releases from before protocol.json call, as
@@ -47,7 +48,8 @@ type Server struct {
 	tag string
 }
 
-// Release is a release of an SDK: a tag, a published version, or both.
+// Release is a release of an SDK: a tag, a published version, or both. Once Tagged or Published
+// is true, it stays so: a tag that's deleted, or a version a registry stops listing, was a release.
 type Release struct {
 	// BuiltFrom is set only for a tagged release without protocol.json.
 	BuiltFrom *BuiltFrom     `json:"built_from"`
@@ -62,10 +64,12 @@ type Release struct {
 
 // BuiltFrom is where a release's protos came from, for a release from before protocol.json.
 type BuiltFrom struct {
-	// FirstServer is the first shipped server with PugCommit, or "" while none has it.
+	// FirstServer is the first shipped server, in version order, with the protos: by How, the
+	// first whose tag contains PugCommit, or the first tagged at or after the proto commit was
+	// pushed. It's "" while none is.
 	FirstServer string `json:"first_server,omitempty"`
-	// How is "source" when the proto commit names the pug commit it was pushed from, and "time"
-	// when that commit was found by time instead.
+	// How is "source" when Buf names the pug commit the protos were pushed from, and "time" when
+	// it names none, so the first server is found by the proto commit's time instead.
 	How         string `json:"how"`
 	ProtoCommit string `json:"proto_commit"`
 	// PugCommit is the pug commit the protos were pushed from; "" when How is "time".
@@ -84,12 +88,18 @@ func (e *FormatError) Error() string {
 func Parse(data []byte) (*Data, error) {
 	d := Data{Format: Format}
 	if len(data) > 0 {
-		d.Format = 0
-		if err := json.Unmarshal(data, &d); err != nil {
+		// The format is read first, alone: another format may give the other keys other shapes.
+		var head struct {
+			Format int `json:"format"`
+		}
+		if err := json.Unmarshal(data, &head); err != nil {
 			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
-		if d.Format != Format {
-			return nil, &FormatError{Format: d.Format}
+		if head.Format != Format {
+			return nil, &FormatError{Format: head.Format}
+		}
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, fmt.Errorf("compatibility data: %w", err)
 		}
 	}
 	if d.BeforeProtocol == nil {
@@ -178,8 +188,8 @@ func compareCaptures(a, b string) int {
 var releaseTag = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
 
 // releaseVersion returns the version a release tag or a published version names, without its v.
-// Anything else, a prerelease or a number with a leading zero included, is not a release, as for
-// release.Version.
+// Anything else is not a release: a prerelease, though release.Version takes one, or a number
+// with a leading zero, which release.Version rejects too.
 func releaseVersion(tag string) (string, bool) {
 	m := releaseTag.FindStringSubmatch(tag)
 	if m == nil || !semver.IsValid("v"+m[1]) {

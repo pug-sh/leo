@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
 
@@ -124,6 +125,7 @@ func Run(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoi
 		problems = report(ctx, c, tip, missing, runURL)
 	}
 	if data != nil && data.err != nil {
+		c.Warnf("%s: couldn't collect the compatibility data: %v", Repo, data.err)
 		problems = errors.Join(problems, reportData(ctx, c, data.err, runURL))
 	}
 	err = publish(ctx, c, base, tip, files, next, bumps, data)
@@ -147,26 +149,28 @@ type dataFile struct {
 	changes []string
 	// err is why the collection failed, if it did.
 	err error
-	// unread is whether the copy on Leo's branch couldn't be read.
-	unread bool
+	// unread is whether the copy on Leo's branch couldn't be read, and mainUnread whether main's
+	// couldn't.
+	unread, mainUnread bool
 }
 
 // unlisted is the change that the pull request lists for data it can't compare with main's.
 const unlisted = "changes I can't list, since I can't read this data"
 
 // collectData collects the compatibility data on top of the copy on Leo's branch, which has what
-// Leo's last run collected, or on main's without one. If collecting fails, the data stays as it
-// was: the branch's copy, or main's. A copy on main that can't be read fails the collection, and
-// one on the branch that can't be read leaves main's to collect on.
+// Leo's last run collected, or on main's without one. If collecting fails, the data is the copy it
+// would have collected on. A copy on main that can't be read fails the collection, and one on the
+// branch that can't be read leaves main's to collect on: a bump then goes out without the branch's
+// data, which the next run that collects reads again from the sources.
 func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compat.Endpoints, base, tip string) *dataFile {
 	d := &dataFile{path: cfg.Compatibility.File}
 	var mainErr error
 	d.main, d.onMain, mainErr = c.FileAt(ctx, Repo, tip, d.path)
 	branch, onBranch, branchErr := c.FileAt(ctx, Repo, syncBranch, d.path)
-	d.unread = branchErr != nil
+	d.unread, d.mainUnread = branchErr != nil, mainErr != nil
 	if mainErr != nil {
-		// Without main's copy there's nothing to collect on or to compare with, so the data stays
-		// as the branch has it.
+		// Without main's copy, its format can't be checked, so collecting on the branch's copy
+		// could put an older format over a newer Leo's: the data stays as the branch has it.
 		d.err = errors.Join(mainErr, branchErr)
 		if onBranch {
 			d.next, d.changes = branch, []string{unlisted}
@@ -189,7 +193,7 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	case onBranch:
 		prev, from = branch, syncBranch
 	}
-	next, err := d.collect(ctx, compat.New(c, cfg, ep), prev, from)
+	next, err := d.collect(ctx, c, compat.New(c, cfg, ep), prev, from)
 	if err != nil {
 		d.err, next = err, prev
 	}
@@ -199,14 +203,28 @@ func collectData(ctx context.Context, c *gh.Client, cfg *config.Config, ep compa
 	return d
 }
 
-// collect returns the data collected again on top of prev, the copy on from. A copy in a format
-// that Leo can't read, from a newer Leo, fails.
-func (d *dataFile) collect(ctx context.Context, collector *compat.Collector, prev []byte, from string) ([]byte, error) {
+// collectAgainAfter is how long a collection that failed waits before it's tried once more.
+var collectAgainAfter = 10 * time.Second
+
+// collect returns the data collected again on top of prev, the copy on from. A copy that Leo
+// can't read, such as one in a newer Leo's format, fails at once. A collection that fails is tried
+// once more, after collectAgainAfter: most faults pass, and GitHub's aren't retried before.
+func (d *dataFile) collect(ctx context.Context, c *gh.Client, collector *compat.Collector, prev []byte, from string) ([]byte, error) {
 	data, err := compat.Parse(prev)
 	if err != nil {
 		return nil, fmt.Errorf("%s on %s: %w", d.path, from, err)
 	}
 	collected, err := collector.Collect(ctx, data)
+	if err != nil && ctx.Err() == nil {
+		c.Warnf("%s: collecting the compatibility data failed, so I'll try once more: %v", Repo, err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(collectAgainAfter):
+		}
+		data, _ = compat.Parse(prev) // as it was: the second try builds on the same copy
+		collected, err = collector.Collect(ctx, data)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +241,14 @@ func describe(main, next []byte) []string {
 	if changes := compat.Changes(was, now); len(changes) > 0 {
 		return changes
 	}
-	return []string{"no release changed, only how the file is written"}
+	// Changes names no line, so either the copies differ only in how they're written, which
+	// writing both as Leo does shows, or in a way that no line names.
+	a, errA := was.Marshal()
+	b, errB := now.Marshal()
+	if errA == nil && errB == nil && bytes.Equal(a, b) {
+		return []string{"no release changed, only how the file is written"}
+	}
+	return []string{"changes that only the diff shows"}
 }
 
 // lines describes the data that the pull request carries, a line each, and is empty if it
@@ -318,6 +343,16 @@ func publish(ctx context.Context, c *gh.Client, base, tip string, files, next ma
 	if err != nil {
 		return err
 	}
+	if pr == nil && data != nil && data.mainUnread && data.next != nil {
+		// Nothing shows what the branch's copy changes in main's, which the pull request that
+		// carried it may have brought it to when it was merged: only an open one keeps carrying it.
+		c.Logf("%s: I can't read %s's copy of the data, so I've left %s's out of a new pull request", Repo, base, syncBranch)
+		delete(next, data.path)
+		data.next, data.changes = nil, nil
+		if len(next) == 0 {
+			return nil
+		}
+	}
 	if len(next) == 0 {
 		if data == nil {
 			c.Logf("%s: %s names every SDK's latest release", Repo, base)
@@ -392,7 +427,8 @@ func branchHas(ctx context.Context, c *gh.Client, tip string, files, next map[st
 	return true, nil
 }
 
-// digest names the bumped files, for the comment Leo leaves once per set of them.
+// digest names the files next changes and their contents, for the comment Leo leaves once per
+// set of changes.
 func digest(next map[string][]byte) string {
 	h := sha256.New()
 	for _, path := range slices.Sorted(maps.Keys(next)) {
@@ -421,7 +457,9 @@ func reportData(ctx context.Context, c *gh.Client, err error, runURL string) err
 	text := gh.Unmarked(err.Error())
 	fence := gh.CodeFence(text)
 	summary := fmt.Sprintf("I couldn't collect the SDK compatibility data for the docs:\n\n%s\n%s\n%s\n\n"+
-		"The version bumps still go out. The data stays as it was until a run succeeds.", fence, text, fence)
+		"The version bumps still go out, with the data the pull request had. If I can't read that data, "+
+		"or can't read main's while no pull request is open, they go out without it, "+
+		"and the next run that collects reads it again from the sources.", fence, text, fence)
 	key := sha256.Sum256([]byte(err.Error()))
 	return compatFailures.Report(ctx, c, hex.EncodeToString(key[:8]), summary, runURL, "")
 }

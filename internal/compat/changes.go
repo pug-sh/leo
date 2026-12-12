@@ -55,6 +55,9 @@ func Changes(base, next *Data) []string {
 				continue
 			}
 			name := repo + " " + r.Version
+			if r.Tagged && !old.Tagged {
+				changed = append(changed, name+" got its tag")
+			}
 			if r.Published && !old.Published {
 				changed = append(changed, name+" reached its registry")
 			}
@@ -64,8 +67,14 @@ func Changes(base, next *Data) []string {
 			case !r.Retracted && old.Retracted:
 				changed = append(changed, name+" no longer retracted")
 			}
-			if first := firstServer(r); first != "" && firstServer(old) == "" {
+			switch first, was := firstServer(r), firstServer(old); {
+			case first == was:
+			case was == "":
 				changed = append(changed, name+" now needs v"+first)
+			case first == "":
+				changed = append(changed, name+" now waits for a server with its protos, instead of v"+was)
+			default:
+				changed = append(changed, name+" now needs v"+first+", instead of v"+was)
 			}
 		}
 	}

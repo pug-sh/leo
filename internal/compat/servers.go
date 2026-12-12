@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/pug-sh/leo/internal/gh"
 )
@@ -82,7 +85,8 @@ func (c *Collector) server(ctx context.Context, tag gh.Tag, version string) (Ser
 
 // captures lists the SDK captures pug has at tag, as <repo>/<version>, or nil if it has no
 // capture directory. A capture with a bundles.json counts only when every capture it names is
-// there too.
+// there too, which one of a prerelease never is, and a bundles.json that names none, or something
+// that isn't an SDK repo and its version, fails.
 func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) {
 	sha, err := c.gh.DirSHA(ctx, ServerRepo, tag, capturesDir)
 	if err != nil || sha == "" {
@@ -134,21 +138,32 @@ func (c *Collector) captures(ctx context.Context, tag string) ([]string, error) 
 	return tested, nil
 }
 
-// bundled reports whether every capture a bundles.json names is among found.
+// bundled reports whether every capture a bundles.json names is among found, which one of a
+// prerelease never is, since the data has releases only. A bundles.json that names no capture, or
+// something that isn't an SDK repo and its version, is broken, and an error.
 func (c *Collector) bundled(ctx context.Context, tag, capture, sha string, found []string) (bool, error) {
 	data, err := c.gh.Blob(ctx, ServerRepo, sha)
 	if err != nil {
 		return false, err
 	}
+	file := fmt.Sprintf("%s: %s/%s/%s at %s", ServerRepo, capturesDir, capture, bundlesFile, tag)
 	var named map[string]string
 	if err := json.Unmarshal(data, &named); err != nil {
-		return false, fmt.Errorf("%s: %s/%s/%s at %s: %w", ServerRepo, capturesDir, capture, bundlesFile, tag, err)
+		return false, fmt.Errorf("%s: %w", file, err)
 	}
-	for repo, v := range named {
-		version, ok := releaseVersion(v)
-		if !ok || !slices.Contains(found, repo+"/"+version) {
-			return false, nil
+	if len(named) == 0 {
+		return false, fmt.Errorf("%s: it names no capture", file)
+	}
+	complete := true
+	for _, repo := range slices.Sorted(maps.Keys(named)) {
+		pre := semver.Prerelease("v" + strings.TrimPrefix(named[repo], "v"))
+		version, ok := releaseVersion(strings.TrimSuffix(named[repo], pre))
+		if !ok || !captureRepo.MatchString(repo) {
+			return false, fmt.Errorf("%s: %q: %q isn't an SDK repo and its version", file, repo, named[repo])
+		}
+		if pre != "" || !slices.Contains(found, repo+"/"+version) {
+			complete = false
 		}
 	}
-	return len(named) > 0, nil
+	return complete, nil
 }

@@ -43,9 +43,9 @@ func New(c *gh.Client, cfg *config.Config, ep Endpoints) *Collector {
 // packageName is a proto package as protocol.json names it, such as sdk.events.v1.
 var packageName = regexp.MustCompile(`^(sdk|shared)\.[a-z]+\.v[0-9]+$`)
 
-// Collect reads the data again on top of prev, the data as the docs have it: pug's releases,
-// then the SDKs' (whose first servers depend on pug's), then each SDK's before_protocol from
-// leo.yaml.
+// Collect reads the data again on top of prev, the data as the docs have it: each SDK's
+// before_protocol from leo.yaml, checked before anything is read, then pug's releases, then the
+// SDKs' (whose first servers depend on pug's).
 func (c *Collector) Collect(ctx context.Context, prev *Data) (*Data, error) {
 	before, err := c.beforeProtocol()
 	if err != nil {

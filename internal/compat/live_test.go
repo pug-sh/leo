@@ -12,9 +12,10 @@ import (
 
 // TestCollectAgainstGitHub collects the real data, writes it to the file LEO_LIVE_COMPAT names
 // and checks it against facts verified on 2026-12-08. It runs only when LEO_LIVE_COMPAT is set,
-// reading GitHub with the token in GH_TOKEN. A known proto commit's first server never changes,
-// so each is checked exactly. Every count is a floor, since a new release only raises the real
-// numbers: a count below it means the collection lost data.
+// reading GitHub with the token in GH_TOKEN. A first server moves only when a server before it
+// ships, and every server up to 0.0.69 has, so each known proto commit's is checked exactly.
+// Every count is a floor, since a new release only raises the real numbers: a count below it
+// means the collection lost data.
 func TestCollectAgainstGitHub(t *testing.T) {
 	out := os.Getenv("LEO_LIVE_COMPAT")
 	if out == "" {
@@ -78,8 +79,9 @@ func TestCollectAgainstGitHub(t *testing.T) {
 	for _, r := range d.SDKs["sdk-flutter"] {
 		flutter[r.Version] = r
 	}
-	if r := flutter["0.1.0"]; !r.Tagged || r.Published {
-		t.Errorf("sdk-flutter 0.1.0 = %+v, want tagged and unpublished", r)
+	// 0.1.0 wasn't on pub.dev yet on 2026-12-08, but it may be by now: only its tag is a fact.
+	if r := flutter["0.1.0"]; !r.Tagged {
+		t.Errorf("sdk-flutter 0.1.0 = %+v, want tagged", r)
 	}
 	for _, v := range []string{"0.0.1", "0.0.2"} {
 		if r := flutter[v]; r.Tagged || !r.Published {

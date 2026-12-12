@@ -2,6 +2,7 @@ package compat
 
 import (
 	"encoding/json/jsontext"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -203,9 +204,17 @@ func TestMarshalKeepsProtocolStrings(t *testing.T) {
 }
 
 func TestParseRejectsNewerFormat(t *testing.T) {
-	_, err := Parse([]byte(`{"format": 2}`))
-	if err == nil || !strings.Contains(err.Error(), "format 2") {
-		t.Errorf("Parse of format 2 = %v, want an error naming format 2", err)
+	// A newer leo may give the other keys another shape too: the format is still what's reported,
+	// so that leo docs leaves the file alone rather than taking it for a broken one.
+	for _, data := range []string{
+		`{"format": 2}`,
+		`{"format": 2, "servers": {"0.0.65": {}}}`,
+		`{"format": 2, "sdks": {"sdk-go": {"0.1.0": {}}}}`,
+	} {
+		var format *FormatError
+		if _, err := Parse([]byte(data)); !errors.As(err, &format) || format.Format != 2 {
+			t.Errorf("Parse(%s) = %v, want a FormatError for format 2", data, err)
+		}
 	}
 }
 

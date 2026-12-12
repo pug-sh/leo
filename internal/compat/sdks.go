@@ -19,8 +19,8 @@ const sdkTopic = "pug-sdk"
 // sdks returns the releases of every SDK repo: each release tag, and each version its registry
 // serves. A release in prev isn't read again, except that a version published before its tag is
 // read again once the tag is there, whether it's published is asked again while it isn't, its
-// first server is looked for again while it waits for one or once an earlier server ships, and
-// whether it's retracted is read again from the newest tag's go.mod.
+// first server is looked for again once a server ships, if it waits for one or that server comes
+// before it, and whether it's retracted is read again from the newest tag's go.mod.
 func (c *Collector) sdks(ctx context.Context, prev map[string][]Release, servers []Server) (map[string][]Release, error) {
 	repos, err := c.gh.Repos(ctx)
 	if err != nil {
@@ -82,6 +82,14 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 		if err != nil {
 			return nil, err
 		}
+		// A registry lists none for a package it doesn't have. Once the data has one published
+		// there, either leo.yaml names the wrong package, which would read every new release as
+		// unpublished without a word, or every release was taken off the registry. Leo can't tell
+		// which, so both fail, the second until a release is published there again.
+		if i := slices.IndexFunc(prev, func(r Release) bool { return r.Published }); len(list) == 0 && i >= 0 {
+			return nil, fmt.Errorf("%s: registry %s lists no release, though %s was published there: check the registry in leo.yaml, "+
+				"and if it's right, every release was taken off it, and this lasts until one is published again", repo, registry, prev[i].Version)
+		}
 		for _, p := range list {
 			published[p.Version] = p
 		}
@@ -137,14 +145,17 @@ func (c *Collector) sdk(ctx context.Context, repo string, prev []Release, server
 	return out, nil
 }
 
-// stale reports whether b's first server may be wrong now: it waits for one, or a server before
-// it, in version order, has shipped since.
+// stale reports whether b's first server may be wrong now: a server has shipped since, and b
+// waits for one, or the server that shipped comes before b's in version order. A server becomes
+// a first server only by shipping, or by its tag coming back after it was gone when b was found,
+// which is rare enough that b then waits for the next server to ship to be looked at again.
 func (c *Collector) stale(b *BuiltFrom) bool {
-	return b.FirstServer == "" || c.shippedSince != "" && compareVersions(c.shippedSince, b.FirstServer) < 0
+	return c.shippedSince != "" && (b.FirstServer == "" || compareVersions(c.shippedSince, b.FirstServer) < 0)
 }
 
-// release reads a version leo hasn't seen before. A tagged release without protocol.json gets
-// built_from, from the proto commit its Makefile pins.
+// release reads a version leo hasn't seen before, or one it saw published whose tag has come
+// since. A tagged release without protocol.json gets built_from, from the proto commit its
+// Makefile pins.
 func (c *Collector) release(ctx context.Context, repo, version string, tagged map[string]gh.Tag, published map[string]Published, servers []Server) (Release, error) {
 	r := Release{Version: version, Time: published[version].Time}
 	tag, ok := tagged[version]

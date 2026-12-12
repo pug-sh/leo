@@ -2,6 +2,7 @@ package compat
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strings"
@@ -244,6 +245,7 @@ func TestSDKsResolvesWaitingFirstServer(t *testing.T) {
 	})
 	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true,
 		BuiltFrom: &BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, How: "source"}}}}
+	c.shippedSince = "0.0.65"
 
 	got, err := c.sdks(context.Background(), prev, shipped())
 	if err != nil {
@@ -253,24 +255,76 @@ func TestSDKsResolvesWaitingFirstServer(t *testing.T) {
 		"0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol=nil built_from="+builtFrom0165)
 }
 
-func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
-	// The last run found 0.1.9 on npm before v0.1.9 was tagged. Now the tag is there, so it's read
-	// as a new tag would be: its time replaces the publish time, and its protocol.json is read.
-	// npm doesn't list 0.1.9 anymore, but it was published, so it stays so.
+func TestSDKsLeavesAWaitingReleaseUntilAServerShips(t *testing.T) {
+	// 0.1.8 waits for a server with its protos, and none has shipped since: only a server that
+	// ships can be its first, so neither Buf nor a compare of pug's tags is asked again.
 	g := ghtest.New(t)
 	sdkRepos(g, "sdk-browser")
-	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.9", commitB, "2026-11-30T10:00:00Z"})
-	fileAt(g, "sdk-browser", "v0.1.9", "protocol.json", `{"format": 1}`)
-	fileAt(g, "sdk-browser", "v0.1.9", "go.mod", "")
-	c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{})})
-	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true}}}
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
+	fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
+	c := newTestCollector(t, g, sdkConfig(t), map[string]route{
+		"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z"}),
+	})
+	prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true,
+		BuiltFrom: &BuiltFrom{ProtoCommit: protoCommit, PugCommit: pugCommit, How: "source"}}}}
 
 	got, err := c.sdks(context.Background(), prev, shipped())
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkReleases(t, got, "sdk-browser",
+		"0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol=nil built_from="+protoCommit+"/"+pugCommit+"//source")
+}
+
+func TestSDKsReadsATagThatCameAfterItsVersion(t *testing.T) {
+	// The last run found 0.1.9 on npm before v0.1.9 was tagged. Now the tag is there, so it's read
+	// as a new tag would be: its time replaces the publish time, and its protocol.json is read.
+	// npm doesn't list 0.1.9 anymore, but it was published, so it stays so.
+	g := ghtest.New(t)
+	sdkRepos(g, "sdk-browser")
+	tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"}, fakeTag{"v0.1.9", commitB, "2026-11-30T10:00:00Z"})
+	fileAt(g, "sdk-browser", "v0.1.9", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-browser", "v0.1.9", "go.mod", "")
+	c := newTestCollector(t, g, sdkConfig(t), map[string]route{
+		"GET /@pug-sh%2Fbrowser": npmBrowser(map[string]string{"0.1.8": "2026-11-26T10:05:00.000Z"}),
+	})
+	prev := map[string][]Release{"sdk-browser": {
+		{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: jsontext.Value(`{"format":1}`)},
+		{Version: "0.1.9", Time: at("2026-11-30T09:50:00Z"), Published: true},
+	}}
+
+	got, err := c.sdks(context.Background(), prev, shipped())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReleases(t, got, "sdk-browser",
+		`0.1.8 2026-11-26T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`,
 		`0.1.9 2026-11-30T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`)
+}
+
+func TestSDKsFailsWhenTheRegistryListsNoRelease(t *testing.T) {
+	// npm answers 404 for a package it doesn't have, which reads as nothing published yet. Once
+	// the data has a release published there, either leo.yaml names the wrong package, and every
+	// new release would read as unpublished without a word, or every release was taken off npm.
+	// Leo can't tell which, so it fails, and the error names both.
+	for name, npm := range map[string]route{
+		"answers 404":        {status: 404, body: `{"error": "Not found"}`},
+		"lists no version":   npmBrowser(map[string]string{}),
+		"lists a prerelease": npmBrowser(map[string]string{"0.0.0-stage": "2026-11-20T10:00:00.000Z"}),
+	} {
+		g := ghtest.New(t)
+		sdkRepos(g, "sdk-browser")
+		tagsQuery(g, "sdk-browser", fakeTag{"v0.1.8", commitA, "2026-11-26T10:00:00Z"})
+		fileAt(g, "sdk-browser", "v0.1.8", "go.mod", "")
+		c := newTestCollector(t, g, sdkConfig(t), map[string]route{"GET /@pug-sh%2Fbrowser": npm})
+		prev := map[string][]Release{"sdk-browser": {{Version: "0.1.8", Time: at("2026-11-26T10:00:00Z"), Tagged: true, Published: true, Protocol: jsontext.Value(`{"format":1}`)}}}
+
+		got, err := c.sdks(context.Background(), prev, shipped())
+		if err == nil || !strings.Contains(err.Error(), "npm:@pug-sh/browser") || !strings.Contains(err.Error(), "leo.yaml") ||
+			!strings.Contains(err.Error(), "every release was taken off it") {
+			t.Errorf("sdks when npm %s, with 0.1.8 published = %v, %v; want an error naming npm:@pug-sh/browser and both causes", name, got, err)
+		}
+	}
 }
 
 func TestSDKsNeedProtoCommit(t *testing.T) {
@@ -288,4 +342,24 @@ func TestSDKsNeedProtoCommit(t *testing.T) {
 	if got, err := c.sdks(context.Background(), nil, shipped()); err == nil || !strings.Contains(err.Error(), "PROTO_COMMIT") {
 		t.Errorf("sdks of a tag whose Makefile pins no proto commit = %v, %v; want an error naming PROTO_COMMIT", got, err)
 	}
+}
+
+func TestSDKsReadsBareTags(t *testing.T) {
+	// Some SDKs tag releases without a v, as sdk-ios's 0.1.1 is. Each file is read at the tag as
+	// it's named, and go.mod's retractions, which name versions with a v, still match.
+	g := ghtest.New(t)
+	sdkRepos(g, "sdk-go")
+	tagsQuery(g, "sdk-go", fakeTag{"0.2.0", commitA, "2026-12-15T10:00:00Z"}, fakeTag{"0.3.0", commitB, "2026-12-16T10:00:00Z"})
+	fileAt(g, "sdk-go", "0.2.0", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "0.3.0", "protocol.json", `{"format": 1}`)
+	fileAt(g, "sdk-go", "0.3.0", "go.mod", "module github.com/pug-sh/sdk-go\n\nretract v0.2.0\n")
+	c := newTestCollector(t, g, sdkConfig(t), nil)
+
+	got, err := c.sdks(context.Background(), nil, shipped())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReleases(t, got, "sdk-go",
+		`0.2.0 2026-12-15T10:00:00Z tagged=true published=true retracted=true protocol={"format":1} built_from=nil`,
+		`0.3.0 2026-12-16T10:00:00Z tagged=true published=true retracted=false protocol={"format":1} built_from=nil`)
 }

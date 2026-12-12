@@ -2,6 +2,8 @@ package compat
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,7 +85,7 @@ func TestPublishedFailsOnServerError(t *testing.T) {
 		http.Error(w, "down", http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	s := newSources(endpointsAt(srv.URL))
+	s := quickSources(endpointsAt(srv.URL))
 	for _, registry := range []string{"npm:@pug-sh/browser", "gem:pug-sh", "pub:pug_flutter", "maven:sh.pug:android"} {
 		if got, err := s.published(context.Background(), registry, nil); err == nil {
 			t.Errorf("published(%s) when the registry answers 500 = %q, nil; want an error", registry, publishedLines(got))
@@ -124,6 +126,21 @@ func TestPublishedIsEmptyBeforeTheFirstPublish(t *testing.T) {
 	})
 	if got, err := s.published(context.Background(), "maven:sh.pug:android", nil); err == nil {
 		t.Errorf("published(maven) when a listed version's pom answers 404 = %q, nil; want an error", publishedLines(got))
+	}
+}
+
+func TestPublishedNeedsEachTime(t *testing.T) {
+	// A version listed without its publish time, null or left out, would go in the data at year 1:
+	// the answer is broken, so it fails.
+	for registry, rt := range map[string]struct{ key, body string }{
+		"npm:@pug-sh/browser": {"GET /@pug-sh%2Fbrowser", `{"versions": {"0.1.0": {}}, "time": {"0.1.0": null}}`},
+		"gem:pug-sh":          {"GET /api/v1/versions/pug-sh.json", `[{"number": "0.2.0", "prerelease": false}]`},
+		"pub:pug_flutter":     {"GET /api/packages/pug_flutter", `{"versions": [{"version": "0.0.1", "published": null}]}`},
+	} {
+		s := fakeSources(t, map[string]route{rt.key: {status: 200, body: rt.body}})
+		if got, err := s.published(context.Background(), registry, nil); err == nil {
+			t.Errorf("published(%s) of a version without its time = %q, nil; want an error", registry, publishedLines(got))
+		}
 	}
 }
 
@@ -218,5 +235,81 @@ func TestBSRCommit(t *testing.T) {
 	})
 	if got, err := s.bsrCommit(context.Background(), id); err == nil {
 		t.Errorf("bsrCommit of a commit Buf doesn't know = %+v, nil; want an error", got)
+	}
+
+	// Without its time, a commit pushed without a source would be placed before every server.
+	s = fakeSources(t, map[string]route{
+		rpc: {status: 200, body: `{"commits": [{"id": "` + id + `", "sourceControlUrl": ""}]}`},
+	})
+	if got, err := s.bsrCommit(context.Background(), id); err == nil {
+		t.Errorf("bsrCommit of a commit without its createTime = %+v, nil; want an error", got)
+	}
+}
+
+func TestRequestsRetryFaultsThatPass(t *testing.T) {
+	// Two faults that may pass meet each request before its answer, and it's sent again each
+	// time: a GET, the HEAD on a manifest, and Buf's POST, with its body every time.
+	const id = "c78730668928485697067836bcbc4a1b"
+	checkBody := func(t *testing.T, r *http.Request) {
+		if body, _ := io.ReadAll(r.Body); string(body) != `{"resourceRefs":[{"id":"`+id+`"}]}` {
+			t.Errorf("GetCommits body = %q", body)
+		}
+	}
+	s := fakeSources(t, map[string]route{
+		"GET /@pug-sh%2Fbrowser":                             {faults: []int{502, 429}, status: 200, body: `{"versions": {"0.1.0": {}}, "time": {"0.1.0": "2026-08-08T10:00:00.000Z"}}`},
+		"GET /token?scope=repository:pug-sh/pug-server:pull": {faults: []int{0, 503}, status: 200, body: `{"token": "t"}`},
+		"HEAD /v2/pug-sh/pug-server/manifests/0.0.69":        {faults: []int{500, 0}, status: 200},
+		"POST /buf.registry.module.v1.CommitService/GetCommits": {faults: []int{504, 0}, status: 200, check: checkBody,
+			body: `{"commits": [{"createTime": "2026-11-16T22:25:16Z", "sourceControlUrl": ""}]}`},
+	})
+	// A connection of its own for each request: when a reused one drops, the transport sends a
+	// GET or a HEAD again itself, and do wouldn't be what retried it.
+	s.http.Transport = &http.Transport{DisableKeepAlives: true}
+	ctx := context.Background()
+	if got, err := s.published(ctx, "npm:@pug-sh/browser", nil); err != nil || len(got) != 1 {
+		t.Errorf("published(npm) = %q, %v; want 0.1.0", publishedLines(got), err)
+	}
+	if got, err := s.imageExists(ctx, "0.0.69"); err != nil || !got {
+		t.Errorf("imageExists(0.0.69) = %v, %v; want true", got, err)
+	}
+	if got, err := s.bsrCommit(ctx, id); err != nil || got.CreateTime.IsZero() {
+		t.Errorf("bsrCommit = %+v, %v; want its commit", got, err)
+	}
+}
+
+func TestRequestsFailOnFaultsThatStay(t *testing.T) {
+	// Three tries, and a fault that can't pass, such as a 403, isn't tried again.
+	for name, faults := range map[string][]int{"three 502s": {502, 502, 502}, "a 403": {403}} {
+		s := fakeSources(t, map[string]route{
+			"GET /@pug-sh%2Fbrowser": {faults: faults, status: 200, body: `{"versions": {"0.1.0": {}}, "time": {"0.1.0": "2026-08-08T10:00:00.000Z"}}`},
+		})
+		want := fmt.Sprint(faults[len(faults)-1])
+		if got, err := s.published(context.Background(), "npm:@pug-sh/browser", nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("published(npm) after %s = %q, %v; want an error naming %s", name, publishedLines(got), err, want)
+		}
+	}
+}
+
+func TestRequestsStopRetryingWhenTheContextEnds(t *testing.T) {
+	// The wait before a retry ends with the context: a run that's stopped doesn't wait it out. The
+	// context ends once the 502 is answered, while the request waits to be sent again.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := fakeSources(t, map[string]route{
+		"GET /@pug-sh%2Fbrowser": {faults: []int{502}, status: 200, check: func(*testing.T, *http.Request) { time.AfterFunc(50*time.Millisecond, cancel) }},
+	})
+	s.waits = []time.Duration{time.Hour}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.published(ctx, "npm:@pug-sh/browser", nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("published once the context ended = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("published waited out its retry after the context ended")
 	}
 }
