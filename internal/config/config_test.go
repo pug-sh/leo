@@ -102,6 +102,7 @@ func TestRepoConfigHasCompatibility(t *testing.T) {
 		{"sdk-node", "npm:@pug-sh/node", reads},
 		{"sdk-react-native", "npm:@pug-sh/react-native", sending},
 		{"sdk-ruby", "gem:pug-sh", reads},
+		{"sdk-rust", "crates:pug-sdk", reads},
 	} {
 		r := cfg.Repo(tt.repo)
 		if r.Registry != tt.registry {
@@ -116,12 +117,12 @@ func TestRepoConfigHasCompatibility(t *testing.T) {
 func TestParseChecksRegistry(t *testing.T) {
 	// A registry leo can't read fails as leo.yaml loads, not as a run reads it: npm's root, for
 	// one, answers with no versions, which would read as nothing published.
-	for _, registry := range []string{"npm:", "npm", "gem:", "pub:", "cargo:pug", "Tags", "maven:sh.pug", "maven::android", "maven:sh.pug:", "maven:sh.pug:android:aar", "npm:@pug-sh/browser:x"} {
+	for _, registry := range []string{"npm:", "npm", "gem:", "pub:", "cargo:pug", "Tags", "maven:sh.pug", "maven::android", "maven:sh.pug:", "maven:sh.pug:android:aar", "npm:@pug-sh/browser:x", "crates:", "crates:a:b"} {
 		if _, err := Parse([]byte("repos:\n  sdk-x:\n    registry: \"" + registry + "\"\n")); err == nil {
 			t.Errorf("registry %q parsed", registry)
 		}
 	}
-	for _, registry := range []string{"tags", "npm:@pug-sh/browser", "gem:pug-sh", "pub:pug_flutter", "maven:sh.pug:android"} {
+	for _, registry := range []string{"tags", "npm:@pug-sh/browser", "gem:pug-sh", "pub:pug_flutter", "maven:sh.pug:android", "crates:pug-sdk"} {
 		if _, err := Parse([]byte("repos:\n  sdk-x:\n    registry: \"" + registry + "\"\n")); err != nil {
 			t.Errorf("registry %q: %v", registry, err)
 		}

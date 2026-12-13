@@ -20,7 +20,7 @@ import (
 // Endpoints are the base URLs the data is read from, besides GitHub: the SDKs' package
 // registries, the container registry pug's images are pushed to, and the Buf Schema Registry.
 type Endpoints struct {
-	NPM, RubyGems, Pub, Maven, GHCR, BSR string
+	NPM, RubyGems, Pub, Maven, Crates, GHCR, BSR string
 }
 
 // Production is where the real registries answer. Each is read anonymously.
@@ -29,6 +29,7 @@ var Production = Endpoints{
 	RubyGems: "https://rubygems.org",
 	Pub:      "https://pub.dev",
 	Maven:    "https://repo1.maven.org/maven2",
+	Crates:   "https://crates.io",
 	GHCR:     "https://ghcr.io",
 	BSR:      "https://buf.build",
 }
@@ -81,6 +82,8 @@ func (s *sources) published(ctx context.Context, registry string, timed map[stri
 		out, err = s.pub(ctx, name)
 	case "maven":
 		out, err = s.maven(ctx, name, timed)
+	case "crates":
+		out, err = s.crates(ctx, name)
 	default:
 		return nil, fmt.Errorf("registry %s: unknown kind %q", registry, kind)
 	}
@@ -160,6 +163,51 @@ func (s *sources) pub(ctx context.Context, name string) ([]Published, error) {
 			return nil, fmt.Errorf("no publish time for %s", v.Version)
 		}
 		out = append(out, Published{Version: version, Time: v.Published})
+	}
+	return out, nil
+}
+
+// crates lists a crate's versions, page by page. Like RubyGems for a yanked gem, it leaves out a
+// yanked version, which cargo no longer resolves to.
+func (s *sources) crates(ctx context.Context, name string) ([]Published, error) {
+	base := s.ep.Crates + "/api/v1/crates/" + url.PathEscape(name) + "/versions"
+	page := "?per_page=100"
+	var out []Published
+	for page != "" {
+		var doc struct {
+			Versions []struct {
+				Num       string    `json:"num"`
+				CreatedAt time.Time `json:"created_at"`
+				Yanked    bool      `json:"yanked"`
+			} `json:"versions"`
+			Meta struct {
+				NextPage string `json:"next_page"`
+			} `json:"meta"`
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+page, nil)
+		if err != nil {
+			return nil, err
+		}
+		// crates.io answers 403 to a request whose User-Agent doesn't name its client.
+		req.Header.Set("User-Agent", "leo (https://github.com/pug-sh/leo)")
+		_, body, err := s.fetch(req)
+		if err != nil {
+			return nil, unpublished(err)
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
+			return nil, fmt.Errorf("GET %s: %w", base+page, err)
+		}
+		for _, v := range doc.Versions {
+			version, ok := releaseVersion(v.Num)
+			if !ok || v.Yanked {
+				continue
+			}
+			if v.CreatedAt.IsZero() {
+				return nil, fmt.Errorf("no publish time for %s", v.Num)
+			}
+			out = append(out, Published{Version: version, Time: v.CreatedAt})
+		}
+		page = doc.Meta.NextPage
 	}
 	return out, nil
 }

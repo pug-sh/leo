@@ -27,7 +27,7 @@ type route struct {
 }
 
 func endpointsAt(base string) Endpoints {
-	return Endpoints{NPM: base, RubyGems: base, Pub: base, Maven: base, GHCR: base, BSR: base}
+	return Endpoints{NPM: base, RubyGems: base, Pub: base, Maven: base, Crates: base, GHCR: base, BSR: base}
 }
 
 // fakeSources serves routes from one server that every endpoint points at. A route's key is the

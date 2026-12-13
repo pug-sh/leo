@@ -17,8 +17,8 @@
 # that is the text around the version. {version} marks where the version goes in both.
 #
 # registry: where people install the SDK's releases, for the compatibility data leo docs keeps:
-# npm:<package>, maven:<group>:<artifact>, pub:<package> or gem:<gem>, or tags when the git tag is
-# the release.
+# npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem> or crates:<crate>, or tags
+# when the git tag is the release.
 #
 # before_protocol: the packages the SDK's releases from before its protocol.json call, for the same
 # data. Only always-on packages a server serves belong here. The list is frozen, because a release
@@ -119,3 +119,12 @@ repos:
     unshipped:
       # Development gems only: the gem's dependencies are in pug-sh.gemspec.
       - Gemfile
+  sdk-rust:
+    install: cargo add pug-sdk@{version}
+    registry: crates:pug-sdk
+    before_protocol: [sdk.events.v1, sdk.profiles.v1, shared.activity.v1, shared.insights.v1, shared.profiles.v1]
+    unshipped:
+      # Cargo.toml's include ships only src/, Cargo.toml, README.md and LICENSE.
+      - xtask/
+      - examples/
+      - testdata/

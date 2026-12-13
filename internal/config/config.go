@@ -41,8 +41,8 @@ type Repo struct {
 	// Docs lists the places in pug-sh/docs that name the repo's latest release, for leo docs.
 	Docs []DocsPin `yaml:"docs"`
 	// Registry is where people install the SDK's releases, for the compatibility data:
-	// npm:<package>, maven:<group>:<artifact>, pub:<package> or gem:<gem>, or tags when the git
-	// tag is the release.
+	// npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem> or crates:<crate>, or tags
+	// when the git tag is the release.
 	Registry string `yaml:"registry"`
 	// BeforeProtocol lists the packages the SDK's releases from before its protocol.json call.
 	// Only always-on packages a server serves belong in it, and it's frozen: a release that calls
@@ -103,14 +103,14 @@ func (c *Config) check() error {
 			}
 		}
 		if r.Registry != "" && !validRegistry(r.Registry) {
-			errs = append(errs, fmt.Errorf("%s: registry %q isn't npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem> or tags", name, r.Registry))
+			errs = append(errs, fmt.Errorf("%s: registry %q isn't npm:<package>, maven:<group>:<artifact>, pub:<package>, gem:<gem>, crates:<crate> or tags", name, r.Registry))
 		}
 	}
 	return errors.Join(errs...)
 }
 
 // registryParts is how many parts, after its kind, each registry names.
-var registryParts = map[string]int{"npm": 1, "gem": 1, "pub": 1, "maven": 2}
+var registryParts = map[string]int{"npm": 1, "gem": 1, "pub": 1, "maven": 2, "crates": 1}
 
 func validRegistry(registry string) bool {
 	if registry == "tags" {

@@ -99,7 +99,7 @@ Per-repo overrides:
 - `codegen`: the `bun`, `node` and `protoc` versions for an SDK's codegen job, where its CI differs from `sync.yml`'s defaults.
 - `install`: how to install a release, with `{version}` where the version goes, for the draft release notes' Install line.
 - `docs`: the pins of the SDK's version in pug-sh/docs, for `leo docs`: each a `file` and a `pin`, the text around the version with `{version}` in its place.
-- `registry`: where an SDK's releases are published, for the compatibility data: `npm:<package>`, `gem:<gem>`, `pub:<package>`, `maven:<group>:<artifact>`, or `tags` for an SDK whose tags are its releases. With `compatibility` on, an SDK with release tags needs one.
+- `registry`: where an SDK's releases are published, for the compatibility data: `npm:<package>`, `gem:<gem>`, `pub:<package>`, `maven:<group>:<artifact>`, `crates:<crate>`, or `tags` for an SDK whose tags are its releases. With `compatibility` on, an SDK with release tags needs one.
 - `before_protocol`: the proto packages that an SDK release from before `protocol.json` uses, which the compatibility page assumes it needs.
 - `skip_protos`: leaves an SDK out of proto syncs, for while a branch of its own carries one, or for an SDK whose pin follows another SDK's rather than pug's main, as sdk-react-native's follows the native SDKs it bundles.
 

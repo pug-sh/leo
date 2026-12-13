@@ -62,6 +62,39 @@ func TestPublishedPub(t *testing.T) {
 	}
 }
 
+func TestPublishedCrates(t *testing.T) {
+	ua := func(t *testing.T, r *http.Request) {
+		if !strings.HasPrefix(r.UserAgent(), "leo ") {
+			t.Errorf("User-Agent = %q, want leo's", r.UserAgent())
+		}
+	}
+	s := fakeSources(t, map[string]route{
+		"GET /api/v1/crates/pug-sdk/versions?per_page=100": {status: 200, check: ua, body: `{"versions": [
+		  {"num": "0.2.0", "created_at": "2026-09-03T10:00:00Z", "yanked": false},
+		  {"num": "0.1.1", "created_at": "2026-09-02T10:00:00Z", "yanked": true}],
+		  "meta": {"next_page": "?per_page=100&seek=abc"}}`},
+		"GET /api/v1/crates/pug-sdk/versions?per_page=100&seek=abc": {status: 200, check: ua, body: `{"versions": [
+		  {"num": "0.1.0", "created_at": "2026-09-01T10:00:00Z", "yanked": false},
+		  {"num": "0.1.0-rc.1", "created_at": "2026-08-31T10:00:00Z", "yanked": false}],
+		  "meta": {"next_page": null}}`},
+	})
+	got, err := s.published(context.Background(), "crates:pug-sdk", nil)
+	want := []string{"0.1.0 2026-09-01T10:00:00Z", "0.2.0 2026-09-03T10:00:00Z"}
+	if err != nil || !slices.Equal(publishedLines(got), want) {
+		t.Errorf("published(crates) = %q, %v; want %q", publishedLines(got), err, want)
+	}
+}
+
+func TestPublishedCratesUnpublished(t *testing.T) {
+	s := fakeSources(t, map[string]route{
+		"GET /api/v1/crates/pug-sdk/versions?per_page=100": {status: 404, body: `{"errors":[{"detail":"crate does not exist"}]}`},
+	})
+	got, err := s.published(context.Background(), "crates:pug-sdk", nil)
+	if err != nil || len(got) != 0 {
+		t.Errorf("published(crates) = %q, %v; want none", publishedLines(got), err)
+	}
+}
+
 func TestPublishedMaven(t *testing.T) {
 	// 0.2.0 is tagged, so its time comes from the tag: only 0.3.0's pom is asked for one, and a
 	// HEAD on 0.2.0's would be an unexpected request.
