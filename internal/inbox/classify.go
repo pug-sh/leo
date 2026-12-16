@@ -26,7 +26,7 @@ func KindOf(c gh.Content, alertPRs map[int]bool) string {
 	case leo && c.PR && c.HeadRef == gh.SyncBranch,
 		leoIssue && gh.HasMarker(c.Body, gh.MarkerProtosFailed):
 		return KindProtos
-	case leoIssue && gh.HasMarker(c.Body, gh.MarkerRelease):
+	case leoIssue && (gh.HasMarker(c.Body, gh.MarkerRelease) || gh.HasMarker(c.Body, gh.MarkerUnpublished)):
 		return KindRelease
 	case c.PR && c.Author == gh.Dependabot:
 		return KindDependabot

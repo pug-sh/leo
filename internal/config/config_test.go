@@ -16,6 +16,9 @@ func TestLeoYAMLParses(t *testing.T) {
 	if !cfg.Repo("sdk-react-native").SkipProtos {
 		t.Error("sdk-react-native's proto syncs aren't skipped")
 	}
+	if !cfg.Repo("pug").SkipUnpublished {
+		t.Error("pug gets GitHub release reminders")
+	}
 	if got := cfg.Repo("no-such-repo"); got.Unshipped != nil {
 		t.Errorf("unknown repo = %+v", got)
 	}

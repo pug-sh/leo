@@ -70,3 +70,15 @@ func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, bool,
 	}
 	return Release{Tag: r.GetTagName(), URL: r.GetHTMLURL()}, true, nil
 }
+
+// Published reports whether tag has a release that isn't a draft.
+func (c *Client) Published(ctx context.Context, repo, tag string) (bool, error) {
+	r, _, err := c.rest.Repositories.GetReleaseByTag(ctx, Org, repo, tag)
+	if isStatus(err, 404) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s: read the release of %s: %w", repo, tag, err)
+	}
+	return !r.GetDraft(), nil
+}

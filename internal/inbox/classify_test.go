@@ -23,6 +23,7 @@ func TestKindOf(t *testing.T) {
 		{"Leo's sync PR", gh.Content{PR: true, Author: gh.BotLogin, HeadRef: gh.SyncBranch}, KindProtos},
 		{"Leo's sync failure", gh.Content{Author: gh.BotLogin, Body: failed}, KindProtos},
 		{"Leo's release reminder", gh.Content{Author: gh.BotLogin, Body: release}, KindRelease},
+		{"Leo's GitHub release reminder", gh.Content{Author: gh.BotLogin, Body: gh.Marker(gh.MarkerUnpublished, "v0.1.6")}, KindRelease},
 		{"other Dependabot PR", gh.Content{PR: true, Number: 8, Author: gh.Dependabot}, KindDependabot},
 		{"person's PR", gh.Content{PR: true, Author: "someone"}, KindPR},
 		{"person's issue", gh.Content{Author: "someone"}, KindIssue},

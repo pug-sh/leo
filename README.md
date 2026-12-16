@@ -2,7 +2,7 @@
 
 <img src="assets/leo.jpg" alt="Leo the pug" width="160" align="right">
 
-Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, and the SDK versions and compatibility data in the docs.
+Leo the Pug (`leo-the-pug[bot]`) watches pug-sh's public repos. It keeps everything that needs a person on one board, [Inbox](https://github.com/orgs/pug-sh/projects): every open issue and pull request, security alerts, unreleased changes, tags without a GitHub release and proto syncs. It also does the chores that repeat across the SDKs: the proto pin bump, a draft of each release's notes, and the SDK versions and compatibility data in the docs.
 
 Leo never merges anything, and it only edits what it created (its issues, pull requests and comments) plus Inbox items. It covers the public repos in pug-sh that aren't archived or forks, and for `leo docs`, the private docs repo. Every run recomputes from GitHub, so a rerun or a missed run does no harm. The one exception is the compatibility data, which keeps what it learned about each release tag, since tags don't change: a tag already in the data file is read again only for what can still change, such as the retractions in an SDK's newest `go.mod`.
 
@@ -12,7 +12,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 |---|---|---|
 | `leo inbox` | every 15 minutes | Adds every open issue and non-draft pull request to Inbox, fills empty fields, unarchives items reopened since they were archived, and keeps CI current on pull requests. |
 | `leo security` | every 15 minutes | Opens one issue per repo and advisory whose Dependabot or OSV-Scanner alerts no pull request covers, an hour after the oldest alert. Closes it once pull requests cover the alerts or none is open. |
-| `leo release` | every 15 minutes | Keeps one reminder per repo of the changes on main that ship but aren't released, once the oldest is a day old, with a draft of the release notes. Closes it when a release covers main. |
+| `leo release` | every 15 minutes | Keeps one reminder per repo of the changes on main that ship but aren't released, once the oldest is a day old, with a draft of the release notes. Closes it when a release covers main. Keeps a second reminder when the highest release tag still has no GitHub release after an hour, until one is published. |
 | `leo docs` | every 15 minutes | Keeps one pull request in pug-sh/docs that moves its install snippets and examples to each SDK's latest release, and updates `src/data/compatibility.json`, the data its compatibility page reads. Closes it once the docs' main has them. |
 | `leo doctor` | every 15 minutes | Keeps one "Repo hygiene" issue in this repo listing what the public repos lack: the `pug-sdk` topic on an `sdk-` repo, a `dependabot.yml` that updates each ecosystem monthly with its minor and patch updates grouped, the OSV-Scanner workflow, and Dependabot alerts and security updates. It closes the issue once nothing's left. |
 | `leo protos plan` | from pug's buf-ci, daily | Lists the SDKs whose `proto/` differs from `buf.build/pugsh/pug:main`. |
@@ -22,7 +22,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 
 Every command takes `--dry-run`, which prints each write instead of making it, and the text of every issue and pull request it would open. The token comes from `GH_TOKEN`.
 
-If a person closes one of Leo's issues, Leo leaves it closed. It opens a new one only when something changes after the close: a shipped commit for a release reminder, a new alert for an advisory, or a new pug commit for a sync failure.
+If a person closes one of Leo's issues, Leo leaves it closed. It opens a new one only when something changes after the close: a shipped commit for an unreleased-changes reminder, a higher tag for a GitHub release reminder, a new alert for an advisory, or a new pug commit for a sync failure.
 
 ## Inbox
 
@@ -71,7 +71,9 @@ A new SDK in one of these languages only needs the `pug-sdk` topic. A new langua
 
 ## Release notes
 
-A reminder carries a draft of the release notes, collapsed, as Markdown in a code block with a copy button. It sorts the unreleased changes by their titles' conventional-commit type: `feat` under New, `fix` under Fixes, a breaking change (`feat!:`) under Breaking, and `perf`, `revert` and titles without a type under Changes, for you to sort. Dependency bumps, `chore`, `ci`, `docs` and the like, and Leo's proto syncs share one "Also in this release" line. The draft names the next version: a patch release, or for a breaking change a minor release before 1.0 and a major one after, with a new feature making it a minor release from 1.0 on. Its Install line comes from the repo's `install` in `leo.yaml`. A reminder with more than 100 changes has no draft.
+An unreleased-changes reminder carries a draft of the release notes, collapsed, as Markdown in a code block with a copy button. It sorts the unreleased changes by their titles' conventional-commit type: `feat` under New, `fix` under Fixes, a breaking change (`feat!:`) under Breaking, and `perf`, `revert` and titles without a type under Changes, for you to sort. Dependency bumps, `chore`, `ci`, `docs` and the like, and Leo's proto syncs share one "Also in this release" line. The draft names the next version: a patch release, or for a breaking change a minor release before 1.0 and a major one after, with a new feature making it a minor release from 1.0 on. Its Install line comes from the repo's `install` in `leo.yaml`. A reminder with more than 100 changes has no draft.
+
+A tag isn't a GitHub release, so `leo release` also checks each repo's highest release tag for a published one, and opens a `Publish a GitHub release for <tag>` issue in that repo when it's missing. Lower tags don't need one, since a release's notes can cover several tags. The hour it waits runs from when an annotated tag was made, but from the commit's date for a lightweight tag, so tagging an older commit can open the issue right away. `skip_unpublished` in `leo.yaml` turns this check off for a repo, as it does for pug. Leo never publishes the release itself: the notes are a person's to write.
 
 ## Docs versions
 
