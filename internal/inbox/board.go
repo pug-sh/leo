@@ -29,7 +29,7 @@ var fieldSpecs = []fieldSpec{
 		{Name: KindPR, Color: "BLUE"},
 		{Name: KindDependabot, Color: "PURPLE", Description: "Dependency update"},
 		{Name: KindSecurity, Color: "RED", Description: "Dependency alert"},
-		{Name: KindRelease, Color: "YELLOW", Description: "Unreleased changes on main"},
+		{Name: KindRelease, Color: "YELLOW", Description: "Unreleased changes, or a tag without a GitHub release"},
 		{Name: KindProtos, Color: "ORANGE", Description: "Proto sync"},
 	}},
 	{"CI", []gh.Option{

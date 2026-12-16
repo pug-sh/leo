@@ -119,6 +119,8 @@ func TestRunDryRun(t *testing.T) {
 	  {"name": "sdk-x", "visibility": "public", "default_branch": "main", "topics": ["pug-sdk"]}
 	]`)
 	s.REST("GET", "/repos/pug-sh/sdk-x/issues", 200, `[]`)
+	s.REST("GET", "/repos/pug-sh/sdk-x/releases/tags/v0.2.0", 404, `{"message": "Not Found"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-x/releases/latest", 200, `{"tag_name": "v0.1.1"}`)
 
 	c, out := s.Client(true)
 	r := New(c, &config.Config{}, now)
@@ -134,6 +136,7 @@ func TestRunDryRun(t *testing.T) {
 		"    | - #7 Add the feature\n    | - #9 Fix a typo\n",
 		"    | **Direct commits**\n    | \n    | - " + head + " Tidy\n",
 		"    | <!-- leo:release -->",
+		`dry-run: sdk-x: open issue "Publish a GitHub release for v0.2.0"`,
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

@@ -34,7 +34,7 @@ func New(c *gh.Client, cfg *config.Config, now time.Time) *Releaser {
 }
 
 // Run keeps one reminder issue per repo listing the changes on its default branch that ship to
-// users but aren't in a release yet.
+// users but aren't in a release yet, and one for a highest release tag without a GitHub release.
 func (r *Releaser) Run(ctx context.Context) error {
 	repos, err := r.c.Repos(ctx)
 	if err != nil {
@@ -71,7 +71,8 @@ func (r *Releaser) runRepo(ctx context.Context, repo gh.Repo) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := Latest(tags); !ok {
+	highest, ok := Latest(tags)
+	if !ok {
 		return nil
 	}
 	dir, err := os.MkdirTemp("", "leo-release-")
@@ -82,11 +83,26 @@ func (r *Releaser) runRepo(ctx context.Context, repo gh.Repo) error {
 	if _, err := git.Run(ctx, "", "clone", "--quiet", "--bare", "--filter=blob:none", url, dir); err != nil {
 		return err
 	}
+	return errors.Join(r.unreleased(ctx, dir, repo), r.unpublished(ctx, dir, repo.Name, highest))
+}
+
+func (r *Releaser) unreleased(ctx context.Context, dir string, repo gh.Repo) error {
 	st, err := r.state(ctx, dir, repo)
 	if err != nil {
 		return err
 	}
 	return r.remind(ctx, st)
+}
+
+func (r *Releaser) unpublished(ctx context.Context, dir, repo, tag string) error {
+	if r.cfg.Repo(repo).SkipUnpublished {
+		return nil
+	}
+	tagged, err := tagTime(ctx, dir, tag)
+	if err != nil {
+		return err
+	}
+	return r.remindUnpublished(ctx, repo, tag, tagged)
 }
 
 func remoteTags(ctx context.Context, url string) ([]string, error) {

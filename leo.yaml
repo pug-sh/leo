@@ -11,6 +11,9 @@
 # skip_protos: leaves the SDK out of proto syncs, for while a branch of its own carries one, or for
 # an SDK whose pin follows another SDK's rather than pug's main.
 #
+# skip_unpublished: turns off leo release's reminder to publish a GitHub release for the repo's
+# highest release tag, for a repo that doesn't publish one per tag.
+#
 # install: how to install a release, for the Install line of leo release's draft release notes.
 #
 # docs: the text in pug-sh/docs that names the SDK's latest release, for leo docs: a file, and a pin
@@ -29,6 +32,8 @@
 compatibility:
   file: src/data/compatibility.json
 repos:
+  pug:
+    skip_unpublished: true
   sdk-android:
     install: implementation("sh.pug:android:{version}")
     registry: maven:sh.pug:android

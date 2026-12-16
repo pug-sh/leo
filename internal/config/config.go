@@ -35,6 +35,9 @@ type Repo struct {
 	// SkipProtos leaves the SDK out of proto syncs, for while a branch of its own carries one, or
 	// for an SDK whose pin follows another SDK's rather than pug's main.
 	SkipProtos bool `yaml:"skip_protos"`
+	// SkipUnpublished turns off leo release's reminder to publish a GitHub release for the repo's
+	// highest release tag, for a repo that doesn't publish one per tag.
+	SkipUnpublished bool `yaml:"skip_unpublished"`
 	// Install is how to install a release, with {version} where its version goes, for the
 	// Install line of the draft release notes in leo release's reminder.
 	Install string `yaml:"install"`
