@@ -41,22 +41,19 @@ func (r *Releaser) remindUnpublished(ctx context.Context, repo, tag string, tagg
 	}
 
 	r.c.Logf("%s: %s has no GitHub release", repo, tag)
-	if open == nil {
-		if r.now.Sub(tagged) < publishWait {
-			return nil
+	if open == nil && r.now.Sub(tagged) < publishWait {
+		return nil
+	}
+	if open == nil || !remindsOf(*open, tag) {
+		dismissed, err := r.dismissed(ctx, repo, tag, issues)
+		if err != nil {
+			return err
 		}
-		if len(issues) > 0 {
-			last := issues[0]
-			// Someone closed Leo's reminder for this tag: only a higher tag brings it back.
-			if args, _ := gh.ParseMarker(last.Body, gh.MarkerUnpublished); len(args) == 1 && args[0] == tag {
-				byPerson, err := r.c.ClosedByPerson(ctx, repo, last.Number)
-				if err != nil {
-					return err
-				}
-				if byPerson {
-					return nil
-				}
+		if dismissed {
+			if open == nil {
+				return nil
 			}
+			return r.c.CloseIssue(ctx, repo, open.Number, fmt.Sprintf("%s is the highest release tag again, and its reminder was already dismissed, so I'm closing this.", tag))
 		}
 	}
 	prev, _, err := r.c.LatestRelease(ctx, repo)
@@ -72,6 +69,22 @@ func (r *Releaser) remindUnpublished(ctx context.Context, repo, tag string, tagg
 		return nil
 	}
 	return r.c.EditIssue(ctx, repo, open.Number, title, body)
+}
+
+// dismissed reports whether a person closed the latest of issues that reminds of tag. That may not
+// be the newest issue, since deleting a higher tag makes a lower one the highest again.
+func (r *Releaser) dismissed(ctx context.Context, repo, tag string, issues []gh.Issue) (bool, error) {
+	for _, is := range issues {
+		if !is.Open && remindsOf(is, tag) {
+			return r.c.ClosedByPerson(ctx, repo, is.Number)
+		}
+	}
+	return false, nil
+}
+
+func remindsOf(is gh.Issue, tag string) bool {
+	args, _ := gh.ParseMarker(is.Body, gh.MarkerUnpublished)
+	return len(args) == 1 && args[0] == tag
 }
 
 func unpublishedTitle(tag string) string {

@@ -114,6 +114,46 @@ func TestRemindUnpublishedReadsLatestReminder(t *testing.T) {
 	}
 }
 
+func TestRemindUnpublishedAfterHigherTagIsDeleted(t *testing.T) {
+	const tag, deleted = "v0.1.6", "v0.2.0"
+	issue := func(number int, state, tag string) string {
+		return fmt.Sprintf(`{"number": %d, "state": %q, "title": %q, "body": %q, "user": {"login": "leo-the-pug[bot]"}}`,
+			number, state, unpublishedTitle(tag), unpublishedBody("sdk-x", tag, ""))
+	}
+	tests := []struct {
+		name     string
+		newer    string
+		closedBy string
+		want     string
+	}{
+		{"newer closed, dismissed", "closed", "poluruprvn", ""},
+		{"newer open, dismissed", "open", "poluruprvn", "dry-run: sdk-x#5: close"},
+		{"newer closed, not dismissed", "closed", gh.BotLogin, `dry-run: sdk-x: open issue "Publish a GitHub release for v0.1.6"`},
+		{"newer open, not dismissed", "open", gh.BotLogin, `dry-run: sdk-x#5: update to "Publish a GitHub release for v0.1.6"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := ghtest.New(t)
+			s.REST("GET", "/repos/pug-sh/sdk-x/releases/tags/v0.1.6", 404, `{"message": "Not Found"}`)
+			s.REST("GET", "/repos/pug-sh/sdk-x/releases/latest", 404, `{"message": "Not Found"}`)
+			s.REST("GET", "/repos/pug-sh/sdk-x/issues", 200, "["+issue(5, tt.newer, deleted)+","+issue(4, "closed", tag)+"]")
+			s.REST("GET", "/repos/pug-sh/sdk-x/issues/4", 200, fmt.Sprintf(`{"number": 4, "state": "closed", "closed_by": {"login": %q}}`, tt.closedBy))
+			c, out := s.Client(true)
+			r := New(c, &config.Config{}, now)
+			if err := r.remindUnpublished(context.Background(), "sdk-x", tag, now.Add(-2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == "" {
+				if strings.Contains(out.String(), "dry-run:") {
+					t.Errorf("acted on a dismissed tag:\n%s", out)
+				}
+			} else if !strings.Contains(out.String(), tt.want) {
+				t.Errorf("want %s:\n%s", tt.want, out)
+			}
+		})
+	}
+}
+
 func TestRemindUnpublishedAPIError(t *testing.T) {
 	for _, status := range []int{403, 500} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
