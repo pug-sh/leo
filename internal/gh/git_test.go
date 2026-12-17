@@ -77,8 +77,8 @@ func TestTreeListsRecursively(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []gh.TreeEntry{
-		{Path: "sdk-go/0.0.3", Type: "tree", SHA: "t1"},
-		{Path: "sdk-go/0.0.3/events.json", Type: "blob", SHA: "b1"},
+		{Path: "sdk-go/0.0.3", Mode: "040000", Type: "tree", SHA: "t1"},
+		{Path: "sdk-go/0.0.3/events.json", Mode: "100644", Type: "blob", SHA: "b1"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Tree = %+v, want %+v", got, want)
@@ -89,6 +89,25 @@ func TestTreeListsRecursively(t *testing.T) {
 	c, _ = s.Client(true)
 	if got, err := c.Tree(context.Background(), "pug", "abc"); err == nil {
 		t.Errorf("Tree of a truncated listing = %+v, nil", got)
+	}
+}
+
+func TestSubtree(t *testing.T) {
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/app/git/trees/root", 200, `{"sha": "root", "tree": [
+	  {"path": "public", "mode": "040000", "type": "tree", "sha": "public1"}, {"path": "README.md", "mode": "100644", "type": "blob", "sha": "b"}]}`)
+	s.REST("GET", "/repos/pug-sh/app/git/trees/public1", 200, `{"sha": "public1", "tree": [
+	  {"path": "twemoji", "mode": "040000", "type": "tree", "sha": "twemoji1"}, {"path": "robots.txt", "mode": "100644", "type": "blob", "sha": "r"}]}`)
+	c, _ := s.Client(true)
+	for dir, want := range map[string]string{
+		"public/twemoji":    "twemoji1",
+		"public":            "public1",
+		"public/robots.txt": "", // a file
+		"src/lib":           "",
+	} {
+		if got, err := c.Subtree(context.Background(), "app", "root", dir); err != nil || got != want {
+			t.Errorf("Subtree(%q) = %q, %v; want %q", dir, got, err, want)
+		}
 	}
 }
 

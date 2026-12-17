@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -47,16 +48,28 @@ func (c *Client) SubtreeSHA(ctx context.Context, repo, commit, dir string) (stri
 	if err != nil {
 		return "", err
 	}
-	tree, _, err := c.rest.Git.GetTree(ctx, Org, repo, root, false)
-	if err != nil {
-		return "", fmt.Errorf("%s: read tree %s: %w", repo, root, err)
-	}
-	for _, e := range tree.Entries {
-		if e.GetPath() == dir && e.GetType() == "tree" {
-			return e.GetSHA(), nil
+	return c.Subtree(ctx, repo, root, dir)
+}
+
+// Subtree returns the tree of the directory dir below tree, which may be nested, or "" if there's
+// none.
+func (c *Client) Subtree(ctx context.Context, repo, tree, dir string) (string, error) {
+	return c.subtree(ctx, Org, repo, tree, dir)
+}
+
+func (c *Client) subtree(ctx context.Context, owner, repo, tree, dir string) (string, error) {
+	for name := range strings.SplitSeq(dir, "/") {
+		entries, err := c.tree(ctx, owner, repo, tree, false)
+		if err != nil {
+			return "", err
 		}
+		i := slices.IndexFunc(entries, func(e TreeEntry) bool { return e.Path == name && e.Type == "tree" })
+		if i < 0 {
+			return "", nil
+		}
+		tree = entries[i].SHA
 	}
-	return "", nil
+	return tree, nil
 }
 
 // DirSHA returns the tree of the directory at path in ref, which may be nested, or "" if there's
@@ -86,24 +99,37 @@ func (c *Client) DirSHA(ctx context.Context, repo, ref, path string) (string, er
 // TreeEntry is one file or directory in a tree listing.
 type TreeEntry struct {
 	Path string
+	Mode string
 	Type string
 	SHA  string
 }
 
 // Tree lists the tree sha and everything below it. It fails if GitHub truncated the listing.
 func (c *Client) Tree(ctx context.Context, repo, sha string) ([]TreeEntry, error) {
-	tree, _, err := c.rest.Git.GetTree(ctx, Org, repo, sha, true)
+	return c.tree(ctx, Org, repo, sha, true)
+}
+
+func (c *Client) tree(ctx context.Context, owner, repo, sha string, recursive bool) ([]TreeEntry, error) {
+	tree, _, err := c.rest.Git.GetTree(ctx, owner, repo, sha, recursive)
 	if err != nil {
-		return nil, fmt.Errorf("%s: read tree %s: %w", repo, Short(sha), err)
+		return nil, fmt.Errorf("%s: read tree %s: %w", repoLabel(owner, repo), Short(sha), err)
 	}
 	if tree.GetTruncated() {
-		return nil, fmt.Errorf("%s: tree %s is too large for GitHub to list at once", repo, Short(sha))
+		return nil, fmt.Errorf("%s: tree %s is too large for GitHub to list at once", repoLabel(owner, repo), Short(sha))
 	}
 	entries := make([]TreeEntry, len(tree.Entries))
 	for i, e := range tree.Entries {
-		entries[i] = TreeEntry{Path: e.GetPath(), Type: e.GetType(), SHA: e.GetSHA()}
+		entries[i] = TreeEntry{Path: e.GetPath(), Mode: e.GetMode(), Type: e.GetType(), SHA: e.GetSHA()}
 	}
 	return entries, nil
+}
+
+// repoLabel names a repo in messages: one of pug-sh's by its name alone.
+func repoLabel(owner, repo string) string {
+	if owner == Org {
+		return repo
+	}
+	return owner + "/" + repo
 }
 
 // Files returns the blob of each file directly in dir at ref, by path. It's empty when dir doesn't

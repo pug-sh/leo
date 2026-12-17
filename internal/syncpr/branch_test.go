@@ -2,7 +2,9 @@ package syncpr
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,5 +126,39 @@ func TestPublishWontReplaceSomeoneElsesPullRequest(t *testing.T) {
 	err := branch.Publish(context.Background(), c, u)
 	if err == nil || !strings.Contains(err.Error(), "replacing the branch would close #8, which someone else opened: close it to resume syncing") {
 		t.Errorf("Publish = %v\n%s", err, out)
+	}
+}
+
+// A tree that fails its check stays uncommitted: the server has no answer for a commit.
+func TestPublishChecksTheTreeBeforeCommitting(t *testing.T) {
+	s := ghtest.New(t)
+	s.REST("GET", "/repos/pug-sh/sdk-a/compare/base...main", 200, `{"status": "identical"}`)
+	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/base", 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
+	s.REST("POST", "/repos/pug-sh/sdk-a/git/trees", 201, `{"sha": "newtree"}`)
+	var checked []string
+	u := Update{
+		Parent: "base", Changes: []gh.Change{{Path: "a.txt", Mode: "100644", Content: []byte("a\n")}},
+		Message: "Sync", Title: "Sync", Body: "Synced.",
+		Check: func(_ context.Context, tree string) error {
+			checked = append(checked, tree)
+			return errors.New("not what I wrote")
+		},
+	}
+	c, _ := s.Client(false)
+	if err := branch.Publish(context.Background(), c, u); err == nil || !strings.Contains(err.Error(), "not what I wrote") {
+		t.Errorf("Publish = %v", err)
+	}
+	if !slices.Equal(checked, []string{"newtree"}) {
+		t.Errorf("checked %q, want the new tree once", checked)
+	}
+
+	// A dry run makes no tree to check.
+	checked = nil
+	c, out := s.Client(true)
+	if err := branch.Publish(context.Background(), c, u); err != nil {
+		t.Errorf("Publish in a dry run = %v\n%s", err, out)
+	}
+	if len(checked) > 0 {
+		t.Errorf("a dry run checked %q", checked)
 	}
 }

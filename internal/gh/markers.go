@@ -20,6 +20,8 @@ const (
 	MarkerDocsFailed    = "leo:docs-failed"
 	MarkerDocsLocked    = "leo:docs-locked"
 	MarkerCompatFailed  = "leo:compat-failed"
+	MarkerTwemojiFailed = "leo:twemoji-failed"
+	MarkerTwemojiLocked = "leo:twemoji-locked"
 )
 
 func Marker(name string, args ...string) string {

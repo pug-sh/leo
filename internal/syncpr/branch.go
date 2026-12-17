@@ -23,6 +23,9 @@ type Update struct {
 	// Parent is the commit of the base branch that Changes apply to.
 	Parent  string
 	Changes []gh.Change
+	// Check, if set, reads the new tree back before it's committed, and stops the update with an
+	// error. A dry run makes no tree, so it has nothing to check.
+	Check   func(ctx context.Context, tree string) error
 	Message string
 	Title   string
 	Body    string
@@ -52,6 +55,11 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 	tree, err := c.CreateTree(ctx, b.Repo, baseTree, u.Changes)
 	if err != nil {
 		return err
+	}
+	if u.Check != nil && tree != "" {
+		if err := u.Check(ctx, tree); err != nil {
+			return err
+		}
 	}
 	sha, err := c.CreateCommit(ctx, b.Repo, u.Message, tree, u.Parent)
 	if err != nil {

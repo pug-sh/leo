@@ -1,4 +1,6 @@
-name: Devices
+# pug's device names and the app's emoji pictures, each in jobs of its own. The file is still named
+# for the first, since pug's buf-ci turns it back on by that name.
+name: Weekly syncs
 
 on:
   schedule:
@@ -119,3 +121,39 @@ jobs:
           "$RUNNER_TEMP/leo" devices --base "$BASE" --dir pug
           --patch "$RUNNER_TEMP/devices/changes.patch" --log "$RUNNER_TEMP/devices/generate.log"
           --generate "$GENERATE"
+
+  # Copies Twemoji's pictures to the app through GitHub's API, with an App token for the app alone.
+  # No code of either runs, and neither is checked out, so unlike the device names it needs no job
+  # without secrets first.
+  twemoji:
+    runs-on: ubuntu-latest
+    # A release can redraw every picture, and Leo downloads all 4,000 one after another.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # No cache: sync.yml's codegen job runs third-party code that can write to this repo's cache.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - run: go build -o "$RUNNER_TEMP/leo" ./cmd/leo
+
+      - uses: actions/create-github-app-token@v3
+        id: token
+        with:
+          client-id: ${{ vars.LEO_CLIENT_ID }}
+          private-key: ${{ secrets.LEO_PRIVATE_KEY }}
+          owner: pug-sh
+          repositories: app
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Sync the pictures
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: '"$RUNNER_TEMP/leo" twemoji'
