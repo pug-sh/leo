@@ -129,6 +129,7 @@ func TestOnlyDraws(t *testing.T) {
 		{"an event handler on the root", `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`, "it has an onload handler"},
 		{"a reference out of the file", open + `<linearGradient xlink:href="https://example.com/a.svg#b"/></svg>`, `it refers to "https://example.com/a.svg#b"`},
 		{"a plain href out of the file", open + `<linearGradient href="b.svg#b"/></svg>`, `it refers to "b.svg#b"`},
+		{"another base", `<svg xmlns="http://www.w3.org/2000/svg" xml:base="https://example.com/a.svg"/>`, "it has an xml:base attribute"},
 		{"paint from outside", open + `<path fill="url(https://example.com/a.svg#b)"/></svg>`, `it has fill="url(https://example.com/a.svg#b)"`},
 		{"paint from outside, with a space in its quotes", open + `<path fill="url(' https://example.com/a.svg#b')"/></svg>`, `it has fill="url(' https://example.com/a.svg#b')"`},
 		{"paint from outside, in other letters", open + `<path fill="URL(a.svg#b)"/></svg>`, `it has fill="URL(a.svg#b)"`},

@@ -103,7 +103,7 @@ It runs in one job, unlike proto and device-name syncs, because no code of Twemo
 - it has fewer than 4,000 SVGs, so that one that lost files can't empty the app's set
 - the notice names it at another commit, since a tag can be moved
 - an SVG isn't a plain file named by code points, such as `1f680.svg`
-- an SVG does more than draw: it holds text, a comment, an element that `internal/twemoji` doesn't list, an event handler, a style attribute, a doctype or a processing instruction, or it refers to something outside its file
+- an SVG does more than draw: it holds text, a comment, an element that `internal/twemoji` doesn't list, an event handler, a `style` or `xml:base` attribute, a doctype or a processing instruction, or it refers to something outside its file
 
 Before it commits, Leo reads the new tree back and checks that it holds exactly the release's pictures.
 

@@ -195,6 +195,9 @@ func elementOnlyDraws(e xml.StartElement) error {
 			return fmt.Errorf("it has an %s handler", a.Name.Local)
 		case a.Name.Local == "style":
 			return errors.New("it has a style attribute")
+		// With another base, even #id can mean another file.
+		case a.Name.Local == "base":
+			return errors.New("it has an xml:base attribute")
 		case a.Name.Local == "href" && !strings.HasPrefix(a.Value, "#"):
 			return fmt.Errorf("it refers to %q", a.Value)
 		// CSS has many ways to name another file: in url(), in a string, as image-set() takes, or
