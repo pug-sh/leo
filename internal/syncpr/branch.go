@@ -23,6 +23,9 @@ type Update struct {
 	// Parent is the commit of the base branch that Changes apply to.
 	Parent  string
 	Changes []gh.Change
+	// Check, if set, reads the new tree back before it's committed, and stops the update with an
+	// error. A dry run makes no tree, so it has nothing to check.
+	Check   func(ctx context.Context, tree string) error
 	Message string
 	Title   string
 	Body    string
@@ -53,6 +56,11 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 	if err != nil {
 		return err
 	}
+	if u.Check != nil && tree != "" {
+		if err := u.Check(ctx, tree); err != nil {
+			return err
+		}
+	}
 	sha, err := c.CreateCommit(ctx, b.Repo, u.Message, tree, u.Parent)
 	if err != nil {
 		return err
@@ -62,6 +70,15 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 	if u.Tip == "" {
 		err = c.CreateBranch(ctx, b.Repo, b.Name, sha)
 	} else {
+		// A sync can work for minutes after it checked whose commits the branch has, and forcing the
+		// branch would drop any that someone pushed since.
+		var tip string
+		if tip, err = c.Branch(ctx, b.Repo, b.Name); err != nil {
+			return err
+		}
+		if tip != u.Tip {
+			return fmt.Errorf("%s: %s changed while I worked, so I've left it alone", b.Repo, b.Name)
+		}
 		err = c.ForceBranch(ctx, b.Repo, b.Name, sha)
 		if errors.Is(err, gh.ErrWorkflowRefused) {
 			if pr != nil && pr.Author != gh.BotLogin {

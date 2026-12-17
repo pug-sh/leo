@@ -114,7 +114,6 @@ func TestSyncReplacesBranchPastWorkflowChanges(t *testing.T) {
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/tip", 200, `{"sha": "tip", "tree": {"sha": "oldtree"}}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/trees/oldtree", 200, `{"sha": "oldtree", "tree": [
 	  {"path": "Makefile", "type": "blob", "sha": "m"}, {"path": "proto", "type": "tree", "sha": "oldprotos"}]}`)
-	s.REST("POST", "/repos/pug-sh/sdk-a/git/blobs", 201, `{"sha": "blob"}`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/git/trees", 201, `{"sha": "newtree"}`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/git/commits", 201, `{"sha": "0123456789abcdef"}`)
 	s.REST("PATCH", "/repos/pug-sh/sdk-a/git/refs/heads/leo/sync-protos", 422,

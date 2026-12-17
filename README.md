@@ -18,6 +18,7 @@ Leo never merges anything, and it only edits what it created (its issues, pull r
 | `leo protos plan` | from pug's buf-ci, daily | Lists the SDKs whose `proto/` differs from `buf.build/pugsh/pug:main`. |
 | `leo protos sync` | per drifted SDK | Pushes the SDK's codegen to `leo/sync-protos` and opens or updates a `Sync protos to <commit>` pull request. |
 | `leo devices` | weekly | Pushes pug's device-name tables, regenerated from Google's list and AppleDB, to `leo/device-names` and opens or updates a `Sync device names` pull request. Closes it once main has the same tables. |
+| `leo twemoji` | weekly | Pushes Twemoji's newest pictures to `leo/twemoji` in the app and opens or updates a `Sync Twemoji to <version>` pull request. Closes it once main has them. |
 | `leo setup` | by hand | Creates Inbox if it's missing and adds any missing fields, options and views. |
 
 Every command takes `--dry-run`, which prints each write instead of making it, and the text of every issue and pull request it would open. The token comes from `GH_TOKEN`.
@@ -93,6 +94,21 @@ Leo compares tables without their comments, because a branch's Apple table names
 
 The pull request names the lists' versions from the two lines the generator prints, `Google's list of <Last-Modified date>: <n> models` and `AppleDB at <commit>: <n> identifiers`. When the generate job fails or hits its time limit, or Leo can't push the tables, Leo opens a `Device names sync failed` issue in pug, and closes it after the next good run. The pull request and the issue land on Inbox as Kind PR and Issue, at Normal priority, since a stale table isn't urgent.
 
+## Twemoji
+
+The app draws every emoji as a picture it serves itself, a copy of [Twemoji](https://github.com/jdecked/twemoji)'s. `public/twemoji/` holds the SVGs, `src/lib/twemoji-manifest.txt` lists the emoji that have one, and `public/twemoji/NOTICE.md` names the release they come from. Every Monday, `leo twemoji` compares them with the SVGs of Twemoji's highest release by git hash, and downloads only the ones that differ. It commits those to `leo/twemoji` through the API, so the commit is signed, and opens or updates a `Sync Twemoji to <version>` pull request that shows the new and changed pictures. A release that changes no picture gets no pull request, and the notice goes on naming the one they came from. A picture or a list that someone edited by hand differs too, so the pull request undoes the edit.
+
+It runs in one job, unlike proto and device-name syncs, because no code of Twemoji's or the app's runs: Leo reads the one and writes the other through GitHub's API, and checks neither out. What it copies still matters, since the app serves the pictures from its own origin. So Leo refuses a whole release if:
+
+- it has fewer than 4,000 SVGs, so that one that lost files can't empty the app's set
+- the notice names it at another commit, since a tag can be moved
+- an SVG isn't a plain file named by code points, such as `1f680.svg`
+- an SVG does more than draw: it holds text, a comment, an element that `internal/twemoji` doesn't list, an event handler, a `style` or `xml:base` attribute, a doctype or a processing instruction, or it refers to something outside its file
+
+Before it commits, Leo reads the new tree back and checks that it holds exactly the release's pictures.
+
+The app keeps country flags in `flags/`, and keeps eye in speech bubble under a second name too, since Twemoji doesn't name that file by its own rule. `internal/twemoji` and the app each have those rules and the list of elements, and the app's tests fail on Leo's pull request if its rules differ. The branch and its pull request follow the same rules as those of proto and device-name syncs. A failed run opens a `Twemoji sync failed` issue in the app, which Leo closes after the next good run.
+
 ## leo.yaml
 
 Per-repo overrides:
@@ -115,7 +131,7 @@ At the top level, `compatibility` turns the compatibility data on for `leo docs`
 | `inbox.yml` | every 15 minutes, or by hand | `leo security`, `leo release`, `leo docs`, `leo doctor` and `leo inbox`, never two runs at once. Run it by hand with "setup" checked to run `leo setup` first. |
 | `protos.yml` | pug's buf-ci, daily, or by hand | `leo protos plan`, then `sync.yml` for each drifted SDK. A newer run cancels an older one. |
 | `sync.yml` | calls from `protos.yml` | the codegen and push jobs for one SDK |
-| `devices.yml` | weekly, or by hand | the generate and push jobs for pug's device names |
+| `devices.yml` | weekly, or by hand | the generate and push jobs for pug's device names, and `leo twemoji` |
 
 Each workflow gets an installation token from `actions/create-github-app-token` with the `LEO_CLIENT_ID` variable and the `LEO_PRIVATE_KEY` secret. The workflows that hold a token build Leo without the Actions cache, since the codegen job could write to it.
 
@@ -180,6 +196,6 @@ GH_TOKEN=$(gh auth token) ./leo inbox --dry-run
 
 ## Development
 
-`go test ./...` covers Kind and Priority, picking the release tag, unreleased commits on a fixture git repo, the Makefiles of the current SDKs, grouping alerts by advisory, comparing tables without their comments, and the commands themselves, run in dry-run mode against recorded API responses.
+`go test ./...` covers Kind and Priority, picking the release tag, unreleased commits on a fixture git repo, the Makefiles of the current SDKs, grouping alerts by advisory, comparing tables without their comments, the SVGs that only draw, and the commands themselves, run in dry-run mode against recorded API responses.
 
-The code is in `cmd/leo` and `internal/`: `gh` for GitHub (REST through go-github, GraphQL through githubv4), `syncpr` for the branch, pull request and failure issue that proto and device-name syncs share, and one package for each of `inbox`, `security`, `release`, `doctor`, `protos` and `devices`.
+The code is in `cmd/leo` and `internal/`: `gh` for GitHub (REST through go-github, GraphQL through githubv4), `syncpr` for the branch, pull request and failure issue that the syncs share, and one package for each of `inbox`, `security`, `release`, `doctor`, `protos`, `devices` and `twemoji`.

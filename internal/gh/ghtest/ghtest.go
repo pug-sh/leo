@@ -23,6 +23,7 @@ type Server struct {
 	mu      sync.Mutex
 	rest    map[string][]restRoute
 	graphql []graphqlRoute
+	sent    map[string][]string
 }
 
 type restRoute struct {
@@ -43,7 +44,7 @@ type graphqlRoute struct {
 }
 
 func New(t *testing.T) *Server {
-	s := &Server{t: t, rest: map[string][]restRoute{}}
+	s := &Server{t: t, rest: map[string][]restRoute{}, sent: map[string][]string{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -87,6 +88,13 @@ func hasParams(got, want url.Values) bool {
 	return true
 }
 
+// Sent returns the bodies of the requests for method and path so far, in order.
+func (s *Server) Sent(method, path string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.sent[method+" "+path])
+}
+
 // GraphQL answers the first query containing match whose variables include vars with data, the
 // value of the response's data member.
 func (s *Server) GraphQL(match string, vars map[string]string, data string) {
@@ -120,6 +128,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveGraphQL(w, r)
 		return
 	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		s.t.Errorf("read %s %s: %v", r.Method, r.URL, err)
+	}
+	key := r.Method + " " + r.URL.Path
+	s.sent[key] = append(s.sent[key], string(body))
 	resp, ok := s.route(r)
 	if !ok {
 		s.t.Errorf("unexpected request %s %s", r.Method, r.URL)

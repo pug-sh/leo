@@ -22,6 +22,7 @@ import (
 	"github.com/pug-sh/leo/internal/protos"
 	"github.com/pug-sh/leo/internal/release"
 	"github.com/pug-sh/leo/internal/security"
+	"github.com/pug-sh/leo/internal/twemoji"
 )
 
 const usage = `usage: leo <command> [flags]
@@ -37,6 +38,7 @@ commands:
   protos plan   list the SDKs whose proto/ differs from pug's protos
   protos sync   push one SDK's codegen diff as a pull request
   devices       push pug's regenerated device-name tables as a pull request
+  twemoji       push Twemoji's newest pictures to the app as a pull request
 
 Every command takes --dry-run, which prints each write instead of making it.
 The token comes from GH_TOKEN. Run leo <command> -h for a command's flags.`
@@ -197,6 +199,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		in.RunURL = runURL()
 		return devices.Run(ctx, c, in)
+
+	case "twemoji":
+		c, err := parse()
+		if err != nil {
+			return err
+		}
+		return twemoji.Run(ctx, c, runURL())
 	}
 	return errUsage
 }
