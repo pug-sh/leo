@@ -490,6 +490,10 @@ func TestRunRefusesARelease(t *testing.T) {
 		want        string
 	}{
 		{"a tag that moved", "v17.0.3", next, nil, "", "v17.0.3 is now 18a00000, not b6b55fef, which public/twemoji/NOTICE.md names"},
+		{"a tag that moved, with the same pictures", "v17.0.3", next, func(svgs map[string]string) {
+			clear(svgs)
+			maps.Copy(svgs, svgs17())
+		}, "", "v17.0.3 is now 18a00000, not b6b55fef, which public/twemoji/NOTICE.md names"},
 		{"too few pictures", "v18.0.0", next, func(svgs map[string]string) { without(svgs, 100) }, "", "it has 3906 pictures, fewer than 4000"},
 		{"a name the app can't find", "v18.0.0", next, func(svgs map[string]string) { svgs["rocket.svg"] = svg("M1 1h1") }, "", "rocket.svg isn't named by code points"},
 		{"a picture that runs a script", "v18.0.0", next, func(svgs map[string]string) {

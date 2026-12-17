@@ -117,6 +117,11 @@ func sync(ctx context.Context, c *gh.Client, to target) error {
 	if err != nil {
 		return err
 	}
+	// This also refuses a tag that moved, even to a commit with the same pictures.
+	notice, err := renamed(main.notice, to)
+	if err != nil {
+		return err
+	}
 	// Pictures are compared, not versions: a release can change none, and then the notice goes on
 	// naming the one they came from.
 	d, list := compare(main.pictures, want), listOf(want)
@@ -126,10 +131,6 @@ func sync(ctx context.Context, c *gh.Client, to target) error {
 			return err
 		}
 		return b.Settle(ctx, c, pr, fmt.Sprintf("%s has these pictures now, so I'm closing this.", base))
-	}
-	notice, err := renamed(main.notice, to)
-	if err != nil {
-		return err
 	}
 	next := state{pictures: map[string]string{}, list: list, notice: notice}
 	for p, w := range want {
