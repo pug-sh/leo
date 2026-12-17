@@ -168,6 +168,12 @@ func onlyDraws(svg []byte) error {
 			}
 		case xml.EndElement:
 			depth--
+		case xml.CharData:
+			if text := bytes.TrimSpace(t); len(text) > 0 {
+				return fmt.Errorf("it has text, %q", text[:min(len(text), 40)])
+			}
+		case xml.Comment:
+			return errors.New("it has a comment")
 		case xml.ProcInst:
 			return fmt.Errorf("it has a processing instruction, %s", t.Target)
 		case xml.Directive:

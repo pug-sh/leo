@@ -111,7 +111,7 @@ func TestOnlyDraws(t *testing.T) {
 		open + `<path fill="#EF9645" d="M1 1h1"/></svg>`,
 		open + `<defs><linearGradient id="a"><stop offset="0"/></linearGradient><linearGradient id="b" xlink:href="#a"/></defs>` +
 			`<g clip-path="url(#c)" transform="rotate(45 18 18)"><circle fill="url(#b)" r="1"/></g></svg>`,
-		open + `<!-- a comment --><g/></svg>` + "\n",
+		"\n" + open + "\n  <g/>\n</svg>\n",
 	} {
 		if err := onlyDraws([]byte(ok)); err != nil {
 			t.Errorf("%s: %v", ok, err)
@@ -135,6 +135,10 @@ func TestOnlyDraws(t *testing.T) {
 		{"paint from outside, behind a CSS escape", open + `<path fill="u\72l(https://example.com/a.svg#b)"/></svg>`, `it has fill="u\\72l(https://example.com/a.svg#b)"`},
 		{"an image without url", open + `<path mask="image-set('https://example.com/a.png' 1x)"/></svg>`, `it has mask="image-set('https://example.com/a.png' 1x)"`},
 		{"a style", `<svg xmlns="http://www.w3.org/2000/svg" style="background-image:image-set('https://example.com/x.png' 1x)"/>`, "it has a style attribute"},
+		{"text before it", `junk` + open + `</svg>`, `it has text, "junk"`},
+		{"text after it", open + `</svg>junk`, `it has text, "junk"`},
+		{"text in it", open + `junk</svg>`, `it has text, "junk"`},
+		{"a comment", open + `<!-- a comment --></svg>`, "it has a comment"},
 		{"a doctype", `<!DOCTYPE svg>` + open + `</svg>`, "it has a doctype"},
 		{"an entity", open + `&x;</svg>`, "invalid character entity"},
 		{"a stylesheet", `<?xml-stylesheet href="a.xsl" type="text/xsl"?>` + open + `</svg>`, "it has a processing instruction, xml-stylesheet"},
