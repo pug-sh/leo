@@ -31,9 +31,11 @@ func TestOutsideReleases(t *testing.T) {
 	}
 }
 
+// GitHub finds an annotated tag's commit by its whole ref alone, and a lightweight one's by either
+// name, so the server answers for the whole ref.
 func TestOutsideTagCommit(t *testing.T) {
 	s := ghtest.New(t)
-	s.REST("GET", "/repos/jdecked/twemoji/commits/tags/v17.0.3", 200, "b6b55fef1e8636b540a6d016a4729ca8cdf2e60b")
+	s.REST("GET", "/repos/jdecked/twemoji/commits/refs/tags/v17.0.3", 200, "b6b55fef1e8636b540a6d016a4729ca8cdf2e60b")
 	c, _ := s.Client(true)
 	got, err := c.Outside("jdecked", "twemoji").TagCommit(context.Background(), "v17.0.3")
 	if err != nil || got != "b6b55fef1e8636b540a6d016a4729ca8cdf2e60b" {

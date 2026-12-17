@@ -39,9 +39,10 @@ func (o Outside) Releases(ctx context.Context) ([]Release, error) {
 	}
 }
 
-// TagCommit returns the commit that tag names.
+// TagCommit returns the commit that tag names, whether it's annotated or lightweight. GitHub finds
+// an annotated one by its whole ref alone.
 func (o Outside) TagCommit(ctx context.Context, tag string) (string, error) {
-	sha, _, err := o.client.rest.Repositories.GetCommitSHA1(ctx, o.owner, o.repo, "tags/"+tag, "")
+	sha, _, err := o.client.rest.Repositories.GetCommitSHA1(ctx, o.owner, o.repo, "refs/tags/"+tag, "")
 	if err != nil {
 		return "", fmt.Errorf("%s: read the commit of %s: %w", o, tag, err)
 	}

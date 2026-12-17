@@ -156,7 +156,7 @@ func (f fake) tree(sha string, pictures map[string]string) {
 // release answers for a release of Twemoji, the only one unless others are listed too.
 func (f fake) release(tag, commit string, svgs map[string]string, others ...object) {
 	f.REST("GET", "/repos/jdecked/twemoji/releases", 200, marshal(f.t, append(others, object{"tag_name": tag, "html_url": releaseURL(tag)})))
-	f.REST("GET", "/repos/jdecked/twemoji/commits/tags/"+tag, 200, commit)
+	f.REST("GET", "/repos/jdecked/twemoji/commits/refs/tags/"+tag, 200, commit)
 	f.REST("GET", "/repos/jdecked/twemoji/git/commits/"+commit, 200, `{"tree": {"sha": "root"}}`)
 	f.REST("GET", "/repos/jdecked/twemoji/git/trees/root", 200, `{"tree": [{"path": "assets", "mode": "040000", "type": "tree", "sha": "assets"}]}`)
 	f.REST("GET", "/repos/jdecked/twemoji/git/trees/assets", 200, `{"tree": [{"path": "svg", "mode": "040000", "type": "tree", "sha": "svg"}]}`)
