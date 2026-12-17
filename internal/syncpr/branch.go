@@ -77,7 +77,7 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 			return err
 		}
 		if tip != u.Tip {
-			return fmt.Errorf("%s: %s moved to %s while I worked, so I've left it alone", b.Repo, b.Name, gh.Short(tip))
+			return fmt.Errorf("%s: %s changed while I worked, so I've left it alone", b.Repo, b.Name)
 		}
 		err = c.ForceBranch(ctx, b.Repo, b.Name, sha)
 		if errors.Is(err, gh.ErrWorkflowRefused) {

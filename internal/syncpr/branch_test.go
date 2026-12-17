@@ -131,22 +131,33 @@ func TestPublishWontReplaceSomeoneElsesPullRequest(t *testing.T) {
 	}
 }
 
-// Someone can push to the branch after the sync checked whose commits it has.
-func TestPublishLeavesABranchThatMoved(t *testing.T) {
-	s := ghtest.New(t)
-	s.REST("GET", "/repos/pug-sh/sdk-a/compare/base...main", 200, `{"status": "identical"}`)
-	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/base", 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
-	s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync", 200, `{"object": {"sha": "0123456789abcdef"}}`)
-	c, out := s.Client(true)
-	u := Update{
-		Parent: "base", Changes: []gh.Change{{Path: "a.txt", Mode: "100644", Content: []byte("a\n")}},
-		Message: "Sync", Title: "Sync", Body: "Synced.", Tip: "tip", PR: &gh.PR{Number: 7, Author: gh.BotLogin},
-	}
-	if err := branch.Publish(context.Background(), c, u); err == nil || !strings.Contains(err.Error(), "sdk-a: leo/sync moved to 01234567 while I worked, so I've left it alone") {
-		t.Errorf("Publish = %v", err)
-	}
-	if strings.Contains(out.String(), "force") || strings.Contains(out.String(), "update to") {
-		t.Errorf("changed a branch that moved:\n%s", out)
+// Someone can push to the branch, or delete it, after the sync checked whose commits it has.
+func TestPublishLeavesABranchThatChanged(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status int
+		ref    string
+	}{
+		{"moved", 200, `{"object": {"sha": "0123456789abcdef"}}`},
+		{"deleted", 404, `{"message": "Not Found"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := ghtest.New(t)
+			s.REST("GET", "/repos/pug-sh/sdk-a/compare/base...main", 200, `{"status": "identical"}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/base", 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
+			s.REST("GET", "/repos/pug-sh/sdk-a/git/ref/heads/leo/sync", tt.status, tt.ref)
+			c, out := s.Client(true)
+			u := Update{
+				Parent: "base", Changes: []gh.Change{{Path: "a.txt", Mode: "100644", Content: []byte("a\n")}},
+				Message: "Sync", Title: "Sync", Body: "Synced.", Tip: "tip", PR: &gh.PR{Number: 7, Author: gh.BotLogin},
+			}
+			if err := branch.Publish(context.Background(), c, u); err == nil || !strings.Contains(err.Error(), "sdk-a: leo/sync changed while I worked, so I've left it alone") {
+				t.Errorf("Publish = %v", err)
+			}
+			if strings.Contains(out.String(), "force") || strings.Contains(out.String(), "update to") {
+				t.Errorf("changed the branch or its pull request:\n%s", out)
+			}
+		})
 	}
 }
 
