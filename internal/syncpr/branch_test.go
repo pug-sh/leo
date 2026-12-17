@@ -111,7 +111,6 @@ func TestPublishWontReplaceSomeoneElsesPullRequest(t *testing.T) {
 	s := ghtest.New(t)
 	s.REST("GET", "/repos/pug-sh/sdk-a/compare/base...main", 200, `{"status": "ahead"}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/git/commits/base", 200, `{"sha": "base", "tree": {"sha": "basetree"}}`)
-	s.REST("POST", "/repos/pug-sh/sdk-a/git/blobs", 201, `{"sha": "blob"}`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/git/trees", 201, `{"sha": "newtree"}`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/git/commits", 201, `{"sha": "0123456789abcdef"}`)
 	s.REST("PATCH", "/repos/pug-sh/sdk-a/git/refs/heads/leo/sync", 422,

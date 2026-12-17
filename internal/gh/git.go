@@ -1,11 +1,13 @@
 package gh
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -155,16 +157,45 @@ func (c *Client) CommitsByOthers(ctx context.Context, repo, base, head string) (
 	return false, nil
 }
 
-// CreateTree writes changes on top of the tree base, blob by blob, and returns the new tree. In
-// a dry run it returns "".
+// What one call to create a tree carries. GitHub allows about 80 calls a minute and 500 an hour
+// that write content, too few for a call per file in a large sync, and ends a call that takes over
+// 10 seconds, so one call can't carry everything either.
+const (
+	treeFiles   = 100
+	treeBytes   = 1_000_000
+	inlineBytes = 100_000
+)
+
+// CreateTree writes changes on top of the tree base and returns the new tree. Text goes inside the
+// calls that create it. A file that isn't text, is empty or is over 100 KB goes as a blob of its
+// own first. In a dry run it returns "".
 func (c *Client) CreateTree(ctx context.Context, repo, base string, changes []Change) (string, error) {
 	if !c.write("%s: write %d changed files on top of tree %s", repo, len(changes), Short(base)) {
 		return "", nil
 	}
+	tree, size := base, 0
 	var entries []*github.TreeEntry
+	send := func() error {
+		if len(entries) == 0 {
+			return nil
+		}
+		// Each call builds on the tree of the one before.
+		t, _, err := c.rest.Git.CreateTree(ctx, Org, repo, tree, entries)
+		if err != nil {
+			return fmt.Errorf("%s: write tree: %w", repo, err)
+		}
+		tree, size, entries = t.GetSHA(), 0, nil
+		return nil
+	}
 	for _, ch := range changes {
 		entry := &github.TreeEntry{Path: new(ch.Path), Mode: new(ch.Mode), Type: new("blob")}
-		if !ch.Deleted {
+		inline := 0
+		switch {
+		case ch.Deleted:
+		case len(ch.Content) > 0 && len(ch.Content) <= inlineBytes && isText(ch.Content):
+			entry.Content = new(string(ch.Content))
+			inline = len(ch.Content)
+		default:
 			blob, _, err := c.rest.Git.CreateBlob(ctx, Org, repo, github.Blob{
 				Content:  base64.StdEncoding.EncodeToString(ch.Content),
 				Encoding: new("base64"),
@@ -174,13 +205,24 @@ func (c *Client) CreateTree(ctx context.Context, repo, base string, changes []Ch
 			}
 			entry.SHA = blob.SHA
 		}
+		if len(entries) == treeFiles || size+inline > treeBytes {
+			if err := send(); err != nil {
+				return "", err
+			}
+		}
 		entries = append(entries, entry)
+		size += inline
 	}
-	tree, _, err := c.rest.Git.CreateTree(ctx, Org, repo, base, entries)
-	if err != nil {
-		return "", fmt.Errorf("%s: write tree: %w", repo, err)
+	if err := send(); err != nil {
+		return "", err
 	}
-	return tree.GetSHA(), nil
+	return tree, nil
+}
+
+// isText reports whether content survives a trip through JSON: UTF-8, without the NUL byte that
+// git tells binary files by.
+func isText(content []byte) bool {
+	return utf8.Valid(content) && !bytes.Contains(content, []byte{0})
 }
 
 // CreateCommit commits tree on top of parent. Leo signs it, since the API makes it.
