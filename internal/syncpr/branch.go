@@ -70,6 +70,15 @@ func (b Branch) Publish(ctx context.Context, c *gh.Client, u Update) error {
 	if u.Tip == "" {
 		err = c.CreateBranch(ctx, b.Repo, b.Name, sha)
 	} else {
+		// A sync can work for minutes after it checked whose commits the branch has, and forcing the
+		// branch would drop any that someone pushed since.
+		var tip string
+		if tip, err = c.Branch(ctx, b.Repo, b.Name); err != nil {
+			return err
+		}
+		if tip != u.Tip {
+			return fmt.Errorf("%s: %s moved to %s while I worked, so I've left it alone", b.Repo, b.Name, gh.Short(tip))
+		}
 		err = c.ForceBranch(ctx, b.Repo, b.Name, sha)
 		if errors.Is(err, gh.ErrWorkflowRefused) {
 			if pr != nil && pr.Author != gh.BotLogin {
