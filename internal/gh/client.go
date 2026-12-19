@@ -28,6 +28,7 @@ type Client struct {
 
 	members map[string]bool
 	team    map[string]bool
+	labels  map[string]bool
 }
 
 func New(token string, dryRun bool, out io.Writer) (*Client, error) {
@@ -50,7 +51,7 @@ func NewForServer(serverURL string, dryRun bool, out io.Writer) (*Client, error)
 }
 
 func newClient(rest *github.Client, gql *githubv4.Client, dryRun bool, out io.Writer) *Client {
-	return &Client{rest: rest, gql: gql, dryRun: dryRun, out: out, members: map[string]bool{}, team: map[string]bool{}}
+	return &Client{rest: rest, gql: gql, dryRun: dryRun, out: out, members: map[string]bool{}, team: map[string]bool{}, labels: map[string]bool{}}
 }
 
 func (c *Client) DryRun() bool { return c.dryRun }

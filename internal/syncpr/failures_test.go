@@ -25,7 +25,7 @@ func TestReport(t *testing.T) {
 	for _, tt := range []struct {
 		name, issues, want string
 	}{
-		{"no issue yet", `[]`, `dry-run: sdk-a: open issue "Sync failed"`},
+		{"no issue yet", `[]`, `dry-run: sdk-a: open issue "Sync failed" labeled leo, sync failed`},
 		{"an open issue about an older failure", openIssue("It failed before.\n\n" + gh.Marker(gh.MarkerProtosFailed, "old")), `dry-run: sdk-a#9: update to "Sync failed"`},
 		{"an open issue that says this", openIssue(said), ""},
 	} {

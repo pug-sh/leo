@@ -239,7 +239,7 @@ func report(ctx context.Context, c *gh.Client, findings []Finding) error {
 			return err
 		}
 	}
-	_, err = c.CreateIssue(ctx, issueRepo, issueTitle, body)
+	_, err = c.CreateIssue(ctx, issueRepo, issueTitle, body, gh.LabelHygiene)
 	return err
 }
 

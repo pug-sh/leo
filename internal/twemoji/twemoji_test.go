@@ -218,6 +218,8 @@ func TestRunOpensPullRequest(t *testing.T) {
 	f.REST("POST", "/repos/pug-sh/app/git/commits", 201, `{"sha": "c0ffee0000000000000000000000000000000000"}`)
 	f.REST("POST", "/repos/pug-sh/app/git/refs", 201, `{}`)
 	f.REST("POST", "/repos/pug-sh/app/pulls", 201, `{"number": 5, "html_url": "https://github.com/pug-sh/app/pull/5"}`)
+	f.REST("POST", "/repos/pug-sh/app/labels", 201, `{}`)
+	f.REST("POST", "/repos/pug-sh/app/issues/5/labels", 200, `[]`)
 	out, err := f.run(false)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -293,6 +295,9 @@ func TestRunOpensPullRequest(t *testing.T) {
 	if pr.Title != "Sync Twemoji to v18.0.0" || pr.Head != "leo/twemoji" || pr.Base != "main" {
 		t.Errorf("pull request %q from %s into %s", pr.Title, pr.Head, pr.Base)
 	}
+	if got := f.Sent("POST", "/repos/pug-sh/app/issues/5/labels"); len(got) != 1 || got[0] != `["leo","sync","twemoji"]`+"\n" {
+		t.Errorf("labeled the pull request with %q", got)
+	}
 	img := func(url, stem string) string { return `<img src="` + url + `" width="24" alt="` + stem + `">` }
 	after18 := func(file, stem string) string {
 		return img("https://raw.githubusercontent.com/jdecked/twemoji/"+next+"/assets/svg/"+file, stem)
@@ -356,11 +361,15 @@ func TestRunChecksWhatItWrote(t *testing.T) {
 	wrong.pictures["1f680.svg"] = svg("M1 1h8")
 	f.tree("newtree", wrong.pictures)
 	f.REST("POST", "/repos/pug-sh/app/issues", 201, `{"number": 9, "html_url": "https://github.com/pug-sh/app/issues/9"}`)
+	f.REST("POST", "/repos/pug-sh/app/labels", 201, `{}`)
 	out, err := f.run(false)
 	if err == nil || !strings.Contains(err.Error(), "GitHub holds other pictures than Twemoji's after my write, so I haven't committed them") {
 		t.Errorf("Run = %v", err)
 	}
-	checkOutput(t, out, `app: open issue "Twemoji sync failed"`)
+	checkOutput(t, out, `app: open issue "Twemoji sync failed" labeled leo, sync failed, twemoji`)
+	if got := f.Sent("POST", "/repos/pug-sh/app/issues"); len(got) != 1 || !strings.Contains(got[0], `"labels":["leo","sync failed","twemoji"]`) {
+		t.Errorf("opened the issue with %q", got)
+	}
 }
 
 func TestRunSettlesOnceMainHasThePictures(t *testing.T) {

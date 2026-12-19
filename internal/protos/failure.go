@@ -21,7 +21,7 @@ type Failure struct {
 }
 
 func failures(repo string) syncpr.Failures {
-	return syncpr.Failures{Repo: repo, Title: failureTitle, Marker: gh.MarkerProtosFailed}
+	return syncpr.Failures{Repo: repo, Title: failureTitle, Marker: gh.MarkerProtosFailed, Labels: []gh.Label{gh.LabelProtos}}
 }
 
 // ReportFailure opens or updates the SDK's sync failure issue. If someone closed the last one,

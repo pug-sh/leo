@@ -211,7 +211,7 @@ func (r *Releaser) remind(ctx context.Context, st State) error {
 			return nil
 		}
 	}
-	_, err = r.c.CreateIssue(ctx, st.Repo, title, body)
+	_, err = r.c.CreateIssue(ctx, st.Repo, title, body, gh.LabelRelease)
 	return err
 }
 

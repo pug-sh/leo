@@ -62,7 +62,7 @@ func (r *Releaser) remindUnpublished(ctx context.Context, repo, tag string, tagg
 	}
 	title, body := unpublishedTitle(tag), unpublishedBody(repo, tag, prev.Tag)
 	if open == nil {
-		_, err = r.c.CreateIssue(ctx, repo, title, body)
+		_, err = r.c.CreateIssue(ctx, repo, title, body, gh.LabelRelease)
 		return err
 	}
 	if open.Title == title && open.Body == body {

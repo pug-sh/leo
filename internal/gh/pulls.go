@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -91,16 +92,23 @@ func (c *Client) LastClosedPR(ctx context.Context, repo, branch string) (*PR, bo
 	return &pr, prs[0].MergedAt != nil, nil
 }
 
-func (c *Client) CreatePR(ctx context.Context, repo, title, body, head, base string) (int, error) {
-	if !c.write("%s: open pull request %q from %s", repo, title, head) {
+func (c *Client) CreatePR(ctx context.Context, repo, title, body, head, base string, labels ...Label) (int, error) {
+	labels = withLeo(labels)
+	if !c.write("%s: open pull request %q from %s%s", repo, title, head, labeled(labels)) {
 		c.detail(body)
 		return 0, nil
 	}
+	names := c.ensureLabels(ctx, repo, labels)
 	pr, _, err := c.rest.PullRequests.Create(ctx, Org, repo, github.CreatePullRequest{Title: &title, Body: &body, Head: head, Base: base})
 	if err != nil {
 		return 0, fmt.Errorf("%s: open pull request %q: %w", repo, title, err)
 	}
 	c.Logf("%s", pr.GetHTMLURL())
+	if len(names) > 0 {
+		if _, _, err := c.rest.Issues.AddLabelsToIssue(ctx, Org, repo, pr.GetNumber(), names); err != nil {
+			c.Warnf("%s#%d: label %s: %v", repo, pr.GetNumber(), strings.Join(names, ", "), err)
+		}
+	}
 	return pr.GetNumber(), nil
 }
 

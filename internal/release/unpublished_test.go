@@ -21,7 +21,7 @@ func TestRemindUnpublished(t *testing.T) {
 		return fmt.Sprintf(`[{"number": 4, "state": %q, "title": %q, "body": %q, "user": {"login": "leo-the-pug[bot]"}}]`,
 			state, unpublishedTitle(tag), unpublishedBody("sdk-x", tag, prev))
 	}
-	opens := []string{`open issue "Publish a GitHub release for v0.1.6"`}
+	opens := []string{`open issue "Publish a GitHub release for v0.1.6" labeled leo, release`}
 	tests := []struct {
 		name      string
 		published bool

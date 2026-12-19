@@ -11,11 +11,12 @@ import (
 )
 
 // Failures is a sync's failure issue in Repo. Leo finds it by Marker, whose argument is the key
-// of the failure, such as the commit it happened at.
+// of the failure, such as the commit it happened at. Labels name what the sync is of.
 type Failures struct {
 	Repo   string
 	Title  string
 	Marker string
+	Labels []gh.Label
 }
 
 // Report opens or updates the failure issue for a failure at key: summary, a link to the run at
@@ -47,7 +48,7 @@ func (f Failures) Report(ctx context.Context, c *gh.Client, key, summary, runURL
 			return nil
 		}
 	}
-	_, err = c.CreateIssue(ctx, f.Repo, f.Title, body)
+	_, err = c.CreateIssue(ctx, f.Repo, f.Title, body, append([]gh.Label{gh.LabelSyncFailed}, f.Labels...)...)
 	return err
 }
 

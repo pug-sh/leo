@@ -30,7 +30,7 @@ const (
 	sourceURL   = "https://github.com/" + sourceOwner + "/" + sourceRepo
 )
 
-var failures = syncpr.Failures{Repo: Repo, Title: "Twemoji sync failed", Marker: gh.MarkerTwemojiFailed}
+var failures = syncpr.Failures{Repo: Repo, Title: "Twemoji sync failed", Marker: gh.MarkerTwemojiFailed, Labels: []gh.Label{gh.LabelTwemoji}}
 
 // target is the release that Leo syncs to.
 type target struct {
@@ -111,7 +111,7 @@ func sync(ctx context.Context, c *gh.Client, to target) error {
 		return err
 	}
 
-	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: base}
+	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: base, Labels: []gh.Label{gh.LabelTwemoji}}
 	worked := fmt.Sprintf("The sync worked at %s, so I'm closing this.", to.link())
 	pr, err := c.OpenPR(ctx, Repo, syncBranch)
 	if err != nil {
