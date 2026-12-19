@@ -170,7 +170,7 @@ func TestRemind(t *testing.T) {
 		closedBy string
 		want     []string
 	}{
-		{"opens a reminder", st, `[]`, "", []string{`open issue "Unreleased changes since v0.1.1"`}},
+		{"opens a reminder", st, `[]`, "", []string{`open issue "Unreleased changes since v0.1.1" labeled leo, release`}},
 		{"waits a day", fresh, `[]`, "", nil},
 		{"leaves a current reminder", st, "[" + issue(4, "open", Title(st), Body(st), "") + "]", "", nil},
 		{"updates a stale reminder", st, "[" + issue(4, "open", "Unreleased changes since v0.1.0", "Old.\n\n"+gh.Marker(gh.MarkerRelease), "") + "]", "",
@@ -179,9 +179,9 @@ func TestRemind(t *testing.T) {
 			[]string{`sdk-x#4: comment "v0.1.2 covers main, so I'm closing this."`, "sdk-x#4: close"}},
 		{"respects a person's close", st, "[" + issue(4, "closed", Title(st), Body(st), "2026-11-26T11:00:00Z") + "]", "poluruprvn", nil},
 		{"reopens after a new commit", st, "[" + issue(4, "closed", Title(st), Body(st), "2026-11-26T09:00:00Z") + "]", "poluruprvn",
-			[]string{`open issue "Unreleased changes since v0.1.1"`}},
+			[]string{`open issue "Unreleased changes since v0.1.1" labeled leo, release`}},
 		{"reopens after its own close", st, "[" + issue(4, "closed", Title(st), Body(st), "2026-11-26T11:00:00Z") + "]", gh.BotLogin,
-			[]string{`open issue "Unreleased changes since v0.1.1"`}},
+			[]string{`open issue "Unreleased changes since v0.1.1" labeled leo, release`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

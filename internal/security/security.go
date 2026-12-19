@@ -127,7 +127,7 @@ func handleGroup(ctx context.Context, c *gh.Client, repo string, g Group, all []
 			return nil
 		}
 	}
-	_, err := c.CreateIssue(ctx, repo, issueTitle(g), issueBody(repo, g, prs))
+	_, err := c.CreateIssue(ctx, repo, issueTitle(g), issueBody(repo, g, prs), gh.LabelSecurity)
 	return err
 }
 

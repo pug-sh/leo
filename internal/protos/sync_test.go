@@ -121,6 +121,8 @@ func TestSyncReplacesBranchPastWorkflowChanges(t *testing.T) {
 	s.REST("DELETE", "/repos/pug-sh/sdk-a/git/refs/heads/leo/sync-protos", 204, ``)
 	s.REST("POST", "/repos/pug-sh/sdk-a/git/refs", 201, `{"ref": "refs/heads/leo/sync-protos"}`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/pulls", 201, `{"number": 6, "html_url": "https://github.com/pug-sh/sdk-a/pull/6"}`)
+	s.REST("POST", "/repos/pug-sh/sdk-a/labels", 422, `{"message": "Validation Failed", "errors": [{"code": "already_exists"}]}`)
+	s.REST("POST", "/repos/pug-sh/sdk-a/issues/6/labels", 200, `[]`)
 	s.REST("POST", "/repos/pug-sh/sdk-a/issues/5/comments", 201, `{}`)
 	s.REST("GET", "/repos/pug-sh/sdk-a/issues", 200, `[]`)
 	c, out := s.Client(false)
@@ -134,7 +136,7 @@ func TestSyncReplacesBranchPastWorkflowChanges(t *testing.T) {
 		"sdk-a: main changed .github/workflows/ since leo/sync-protos's base, so I'm replacing the branch",
 		"sdk-a: delete branch leo/sync-protos",
 		"sdk-a: create branch leo/sync-protos at 01234567",
-		`sdk-a: open pull request "Sync protos to 432c927e" from leo/sync-protos`,
+		`sdk-a: open pull request "Sync protos to 432c927e" from leo/sync-protos labeled leo, sync, protos`,
 		"https://github.com/pug-sh/sdk-a/pull/6",
 		`sdk-a#5: comment "Replaced by #6: main changed .github/workflows/ since this branch's base, and I can't move a branch past workflow changes."`,
 	}, "\n")

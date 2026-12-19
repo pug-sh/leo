@@ -22,7 +22,7 @@ const (
 	prTitle = "Sync device names"
 )
 
-var failures = syncpr.Failures{Repo: Repo, Title: "Device names sync failed", Marker: gh.MarkerDevicesFailed}
+var failures = syncpr.Failures{Repo: Repo, Title: "Device names sync failed", Marker: gh.MarkerDevicesFailed, Labels: []gh.Label{gh.LabelDevices}}
 
 // Input is what devices.yml's push job hands Leo.
 type Input struct {
@@ -82,7 +82,7 @@ func push(ctx context.Context, c *gh.Client, in Input) error {
 		return err
 	}
 
-	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: in.Branch}
+	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: in.Branch, Labels: []gh.Label{gh.LabelDevices}}
 	synced := fmt.Sprintf("The sync worked at pug's %s, so I'm closing this.", pugCommit(in.Base))
 	pr, err := c.OpenPR(ctx, Repo, syncBranch)
 	if err != nil {

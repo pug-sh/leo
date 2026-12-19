@@ -62,7 +62,7 @@ func push(ctx context.Context, c *gh.Client, in SyncInput) error {
 		return CloseFailures(ctx, c, in.Repo, synced)
 	}
 
-	b := syncpr.Branch{Repo: in.Repo, Name: gh.SyncBranch, Base: in.Branch}
+	b := syncpr.Branch{Repo: in.Repo, Name: gh.SyncBranch, Base: in.Branch, Labels: []gh.Label{gh.LabelProtos}}
 	pr, err := c.OpenPR(ctx, in.Repo, gh.SyncBranch)
 	if err != nil {
 		return err

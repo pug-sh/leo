@@ -11,11 +11,12 @@ import (
 )
 
 // Branch is the branch Leo pushes a sync to, in Repo, and Base, the branch its pull request
-// merges into.
+// merges into. Labels go on the pull request, besides Leo's own.
 type Branch struct {
-	Repo string
-	Name string
-	Base string
+	Repo   string
+	Name   string
+	Base   string
+	Labels []gh.Label
 }
 
 // Update is a commit for the branch and the pull request that shows it.
@@ -108,7 +109,7 @@ func (b Branch) ensurePR(ctx context.Context, c *gh.Client, pr *gh.PR, title, bo
 		}
 		return c.EditPR(ctx, b.Repo, pr.Number, title, body)
 	}
-	number, err := c.CreatePR(ctx, b.Repo, title, body, b.Name, b.Base)
+	number, err := c.CreatePR(ctx, b.Repo, title, body, b.Name, b.Base, append([]gh.Label{gh.LabelSync}, b.Labels...)...)
 	if err != nil || replaced == 0 {
 		return err
 	}

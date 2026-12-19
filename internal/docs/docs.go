@@ -37,8 +37,8 @@ const (
 // often in leo.yaml. A collection that fails has an issue of its own, since the version bumps
 // still go out without it.
 var (
-	failures       = syncpr.Failures{Repo: "leo", Title: "Docs version bump failed", Marker: gh.MarkerDocsFailed}
-	compatFailures = syncpr.Failures{Repo: "leo", Title: "Compatibility data collection failed", Marker: gh.MarkerCompatFailed}
+	failures       = syncpr.Failures{Repo: "leo", Title: "Docs version bump failed", Marker: gh.MarkerDocsFailed, Labels: []gh.Label{gh.LabelDocs}}
+	compatFailures = syncpr.Failures{Repo: "leo", Title: "Compatibility data collection failed", Marker: gh.MarkerCompatFailed, Labels: []gh.Label{gh.LabelCompat}}
 )
 
 // versionRE is what stands in for {version} in a pin: a release version without its v.
@@ -338,7 +338,7 @@ func pinRE(pin string) *regexp.Regexp {
 // updates its pull request, or closes that pull request when main needs nothing. data is nil when
 // Leo doesn't collect the compatibility data.
 func publish(ctx context.Context, c *gh.Client, base, tip string, files, next map[string][]byte, bumps []Bump, data *dataFile) error {
-	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: base}
+	b := syncpr.Branch{Repo: Repo, Name: syncBranch, Base: base, Labels: []gh.Label{gh.LabelDocs}}
 	pr, err := c.OpenPR(ctx, Repo, syncBranch)
 	if err != nil {
 		return err

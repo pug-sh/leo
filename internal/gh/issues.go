@@ -56,12 +56,14 @@ func (c *Client) ClosedByPerson(ctx context.Context, repo string, number int) (b
 	return is.GetState() == "closed" && is.GetClosedBy().GetLogin() != BotLogin, nil
 }
 
-func (c *Client) CreateIssue(ctx context.Context, repo, title, body string) (int, error) {
-	if !c.write("%s: open issue %q", repo, title) {
+func (c *Client) CreateIssue(ctx context.Context, repo, title, body string, labels ...Label) (int, error) {
+	labels = withLeo(labels)
+	if !c.write("%s: open issue %q%s", repo, title, labeled(labels)) {
 		c.detail(body)
 		return 0, nil
 	}
-	is, _, err := c.rest.Issues.Create(ctx, Org, repo, github.CreateIssueRequest{Title: title, Body: &body})
+	names := c.ensureLabels(ctx, repo, labels)
+	is, _, err := c.rest.Issues.Create(ctx, Org, repo, github.CreateIssueRequest{Title: title, Body: &body, Labels: names})
 	if err != nil {
 		return 0, fmt.Errorf("%s: open issue %q: %w", repo, title, err)
 	}
