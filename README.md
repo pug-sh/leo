@@ -113,7 +113,7 @@ The app keeps country flags in `flags/`, and keeps eye in speech bubble under a 
 
 Per-repo overrides:
 
-- `unshipped`: paths whose changes don't reach users, for `leo release`. `.github/` never ships, and neither do lockfiles or `package.json` changes confined to `devDependencies` in `pug-sdk` repos.
+- `unshipped`: paths whose changes don't reach users, for `leo release`. `.github/` and `.coderabbit.yaml` never ship, and neither do lockfiles or `package.json` changes confined to `devDependencies` in `pug-sdk` repos.
 - `codegen`: the `bun`, `node` and `protoc` versions for an SDK's codegen job, where its CI differs from `sync.yml`'s defaults.
 - `install`: how to install a release, with `{version}` where the version goes, for the draft release notes' Install line.
 - `docs`: the pins of the SDK's version in pug-sh/docs, for `leo docs`: each a `file` and a `pin`, the text around the version with `{version}` in its place.
