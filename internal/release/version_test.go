@@ -57,6 +57,8 @@ func TestShipped(t *testing.T) {
 		{"main.go", false, true},
 		{".github/workflows/ci.yml", false, false},
 		{".github/dependabot.yml", true, false},
+		{".coderabbit.yaml", true, false},
+		{".coderabbit.yaml", false, false},
 		{"go.sum", true, false},
 		{"Tools/Package.resolved", true, false},
 		{"go.sum", false, true},

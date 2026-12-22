@@ -42,10 +42,10 @@ var lockfiles = []string{
 	"bun.lock", "package-lock.json", "go.sum", "Gemfile.lock", "Cargo.lock", "Package.resolved", "pubspec.lock", "uv.lock",
 }
 
-// Shipped reports whether file reaches users: everything but .github/, lockfiles in SDKs, which
-// are libraries, and the repo's unshipped patterns from leo.yaml.
+// Shipped reports whether file reaches users: everything but .github/, CodeRabbit's config,
+// lockfiles in SDKs, which are libraries, and the repo's unshipped patterns from leo.yaml.
 func Shipped(file string, sdk bool, unshipped []string) bool {
-	if strings.HasPrefix(file, ".github/") {
+	if strings.HasPrefix(file, ".github/") || file == ".coderabbit.yaml" {
 		return false
 	}
 	if sdk && slices.Contains(lockfiles, path.Base(file)) {
