@@ -41,6 +41,7 @@ type Target struct {
 	Bun       string `json:"bun"`
 	Node      string `json:"node"`
 	Protoc    string `json:"protoc"`
+	Snapshots string `json:"snapshots"`
 }
 
 type Planner struct {
@@ -261,6 +262,7 @@ func (p *Planner) check(ctx context.Context, r gh.Repo, bsr BSRCommit) (Target, 
 		Bun:       codegen.Bun,
 		Node:      codegen.Node,
 		Protoc:    codegen.Protoc,
+		Snapshots: codegen.Snapshots,
 	}, drift, tree, nil
 }
 

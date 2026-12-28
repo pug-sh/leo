@@ -125,7 +125,7 @@ func TestPlan(t *testing.T) {
 
 	c, out := s.Client(true)
 	cfg := &config.Config{Repos: map[string]config.Repo{
-		"sdk-a": {Codegen: config.Codegen{Bun: "1.4.4", Node: "24"}},
+		"sdk-a": {Codegen: config.Codegen{Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}},
 		"sdk-d": {SkipProtos: true},
 	}}
 	p := NewPlanner(c, cfg, "buf")
@@ -148,7 +148,7 @@ func TestPlan(t *testing.T) {
 	if got != bsr {
 		t.Errorf("BSR commit = %+v", got)
 	}
-	want := []Target{{Repo: "sdk-a", Branch: "main", Toolchain: "bun", Target: "protos", Bun: "1.4.4", Node: "24"}}
+	want := []Target{{Repo: "sdk-a", Branch: "main", Toolchain: "bun", Target: "protos", Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}}
 	if !slices.Equal(targets, want) {
 		t.Errorf("targets = %+v, want %+v", targets, want)
 	}
