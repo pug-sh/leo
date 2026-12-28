@@ -29,8 +29,7 @@ type Repo struct {
 	// Unshipped lists paths that don't reach users, on top of .github/ and, in pug-sdk repos,
 	// lockfiles.
 	Unshipped []string `yaml:"unshipped"`
-	// Codegen sets toolchain versions for a proto sync's codegen job, where the SDK's CI differs
-	// from sync.yml's defaults.
+	// Codegen sets what a proto sync's codegen job does differently for the SDK.
 	Codegen Codegen `yaml:"codegen"`
 	// SkipProtos leaves the SDK out of proto syncs, for while a branch of its own carries one, or
 	// for an SDK whose pin follows another SDK's rather than pug's main.
@@ -64,9 +63,14 @@ type DocsPin struct {
 const Placeholder = "{version}"
 
 type Codegen struct {
+	// Bun, Node and Protoc are toolchain versions, where the SDK's CI differs from sync.yml's
+	// defaults.
 	Bun    string `yaml:"bun"`
 	Node   string `yaml:"node"`
 	Protoc string `yaml:"protoc"`
+	// Snapshots is a shell command that rewrites the files the SDK's CI checks the generated code
+	// against, when its codegen target doesn't.
+	Snapshots string `yaml:"snapshots"`
 }
 
 func Load(path string) (*Config, error) {

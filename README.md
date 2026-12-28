@@ -55,20 +55,22 @@ An SDK takes part when it has the `pug-sdk` topic and its Makefile has:
 
 Each SDK only drifts, and only gets a pull request, when a proto its `--path` list covers changes. Leo compares the protos themselves, not BSR commits, since pug mints a BSR commit on every push. It skips an SDK whose open pull request, its own or another, already has the protos. Once main or another pull request has them, Leo closes its sync pull request and deletes the branch, unless someone else has committed to it.
 
-`sync.yml` runs in two jobs, because SDK installs and builds run third-party code that could read any secret in its job. The codegen job has no secrets and a read-only token: it sets `PROTO_COMMIT`, runs `make sync-protos` and the codegen target, and uploads the diff and the end of its log. The push job runs no SDK tooling. With an App token for that one SDK, it commits the diff through the API, so the commit is signed, and only on top of a commit on the SDK's default branch. If the branch has commits from someone else, it comments on the pull request instead, and with no pull request open it reports the branch as a failure, since only deleting it lets the sync go on. A pull request that someone else opens from the branch stays theirs: Leo still moves the branch, but never edits or closes their pull request. If main changed `.github/workflows/` since the branch's base, GitHub refuses the force-push, because the App has no Workflows permission. Leo then recreates the branch and links the new pull request from the old one, unless someone else opened the old one, which recreating the branch would close: then it reports a failure. A failure in either job, including a codegen job that hits its time limit, opens a `Proto sync failed` issue in the SDK, which Leo closes after the next successful sync.
+`sync.yml` runs in two jobs, because SDK installs and builds run third-party code that could read any secret in its job. The codegen job has no secrets and a read-only token: it sets `PROTO_COMMIT`, runs `make sync-protos`, the codegen target and the SDK's `snapshots` command, and uploads the diff and the end of its log. The push job runs no SDK tooling. With an App token for that one SDK, it commits the diff through the API, so the commit is signed, and only on top of a commit on the SDK's default branch. If the branch has commits from someone else, it comments on the pull request instead, and with no pull request open it reports the branch as a failure, since only deleting it lets the sync go on. A pull request that someone else opens from the branch stays theirs: Leo still moves the branch, but never edits or closes their pull request. If main changed `.github/workflows/` since the branch's base, GitHub refuses the force-push, because the App has no Workflows permission. Leo then recreates the branch and links the new pull request from the old one, unless someone else opened the old one, which recreating the branch would close: then it reports a failure. A failure in either job, including a codegen job that hits its time limit, opens a `Proto sync failed` issue in the SDK, which Leo closes after the next successful sync.
 
 The codegen job picks a toolchain from the files at the SDK's root, copied from the SDKs' codegen CI jobs. Each also gets buf 1.73.0, except gradle, whose Makefile builds its own.
 
 | Root file | Toolchain | Setup | Codegen |
 |---|---|---|---|
 | `Package.swift` | swift | the SDK's `Tools/linux.Dockerfile` container, with `.build` cached | `make docker-protos` |
-| `gradlew` | gradle | Gradle and the runner's JDK | `make protos` |
+| `gradlew` | gradle | Gradle, with the runner's JDK and Android SDK | `make protos` |
 | `pubspec.yaml` | flutter | Flutter stable, `flutter pub get`, protoc, `protoc_plugin` 25.0.0 | `make protos` |
 | `go.mod` | go | Go stable | `make protos` |
 | `Gemfile` | ruby | Ruby 3.4 with bundler, protoc at the Makefile's `PROTOC_VERSION` | `make protos` |
 | `bun.lock` | bun | bun, `bun install --frozen-lockfile` | `make protos` or `make codegen` |
 
-A new SDK in one of these languages only needs the `pug-sdk` topic. A new language needs a setup block in `sync.yml` and a rule in `DetectToolchain`. When an SDK changes its codegen toolchain in CI, change `sync.yml` or its `codegen` entry in `leo.yaml` to match.
+Some SDKs' CI also checks the generated code against committed files that the codegen target leaves alone: sdk-android's and sdk-ios's dumps of their public API, and sdk-go's and sdk-ruby's lists of well-known events. `codegen.snapshots` in `leo.yaml` is the command that rewrites them, so what a sync changes in them shows in its pull request. When the command fails, as when the SDK doesn't build with the new protos, the pull request goes out without them and its CI fails.
+
+A new SDK in one of these languages only needs the `pug-sdk` topic, and `codegen.snapshots` if its CI checks files like these. A new language needs a setup block in `sync.yml` and a rule in `DetectToolchain`. When an SDK changes its codegen toolchain in CI, change `sync.yml` or its `codegen` entry in `leo.yaml` to match.
 
 ## Release notes
 
@@ -114,7 +116,7 @@ The app keeps country flags in `flags/`, and keeps eye in speech bubble under a 
 Per-repo overrides:
 
 - `unshipped`: paths whose changes don't reach users, for `leo release`. `.github/` and `.coderabbit.yaml` never ship, and neither do lockfiles or `package.json` changes confined to `devDependencies` in `pug-sdk` repos.
-- `codegen`: the `bun`, `node` and `protoc` versions for an SDK's codegen job, where its CI differs from `sync.yml`'s defaults.
+- `codegen`: for an SDK's codegen job, the `bun`, `node` and `protoc` versions, where its CI differs from `sync.yml`'s defaults, and `snapshots`, the command that rewrites the files its CI checks the generated code against.
 - `install`: how to install a release, with `{version}` where the version goes, for the draft release notes' Install line.
 - `docs`: the pins of the SDK's version in pug-sh/docs, for `leo docs`: each a `file` and a `pin`, the text around the version with `{version}` in its place.
 - `registry`: where an SDK's releases are published, for the compatibility data: `npm:<package>`, `gem:<gem>`, `pub:<package>`, `maven:<group>:<artifact>`, `crates:<crate>`, or `tags` for an SDK whose tags are its releases. With `compatibility` on, an SDK with release tags needs one.

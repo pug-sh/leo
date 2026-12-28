@@ -69,6 +69,7 @@ jobs:
       bun: ${{ matrix.bun }}
       node: ${{ matrix.node }}
       protoc: ${{ matrix.protoc }}
+      snapshots: ${{ matrix.snapshots }}
       commit: ${{ needs.plan.outputs.commit }}
       source: ${{ needs.plan.outputs.source }}
     secrets:

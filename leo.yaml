@@ -5,8 +5,10 @@
 # confined to devDependencies. A pattern ending in / matches a directory, one with a / in it matches
 # the whole path, and any other matches a file name anywhere; * and ? work as in Go's path.Match.
 #
-# codegen: toolchain versions for a proto sync's codegen job, where the SDK's CI job differs from
-# sync.yml's defaults: bun, node and protoc.
+# codegen: for a proto sync's codegen job. bun, node and protoc are toolchain versions, where the
+# SDK's CI job differs from sync.yml's defaults. snapshots is the command that rewrites the files the
+# SDK's CI checks the generated code against, such as its API dump or its event catalog, for an SDK
+# whose codegen target leaves them alone.
 #
 # skip_protos: leaves the SDK out of proto syncs, for while a branch of its own carries one, or for
 # an SDK whose pin follows another SDK's rather than pug's main.
@@ -45,6 +47,8 @@ repos:
         pin: implementation 'sh.pug:android:{version}'
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Android SDK version | `{version}` |"
+    codegen:
+      snapshots: make abi-dump
     unshipped:
       # The build's Gradle, not part of the AAR.
       - gradle/wrapper/
@@ -89,6 +93,8 @@ repos:
     docs:
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Go SDK version | `{version}` |"
+    codegen:
+      snapshots: go test ./internal/ingest -run TestWellKnownCatalogMatchesGolden -update
   sdk-ios:
     install: '.package(url: "https://github.com/pug-sh/sdk-ios.git", from: "{version}")'
     registry: tags
@@ -100,6 +106,8 @@ repos:
         pin: https://github.com/pug-sh/sdk-ios, from {version},
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| iOS SDK version | `{version}` |"
+    codegen:
+      snapshots: make docker-api-dump
   sdk-node:
     install: npm install @pug-sh/node@{version}
     registry: npm:@pug-sh/node
@@ -121,6 +129,8 @@ repos:
     docs:
       - file: src/content/docs/reference/auto-properties.mdx
         pin: "| Ruby SDK version | `{version}` |"
+    codegen:
+      snapshots: UPDATE_GOLDEN=1 bundle exec rake test N=test_matches_the_golden_file
     unshipped:
       # Development gems only: the gem's dependencies are in pug-sh.gemspec.
       - Gemfile

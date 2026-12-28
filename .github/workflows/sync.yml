@@ -24,6 +24,9 @@ on:
       protoc:
         type: string
         default: ""
+      snapshots:
+        type: string
+        default: ""
       commit:
         type: string
         required: true
@@ -162,6 +165,15 @@ jobs:
               make "$TARGET"
             fi
           } 2>&1 | tee -a "$RUNNER_TEMP/codegen/codegen.log"
+
+      # An SDK that doesn't build with the new protos can't make these, but still needs the pull
+      # request to be fixed on, whose CI then fails on the same files.
+      - if: inputs.snapshots != ''
+        name: Update the snapshots
+        continue-on-error: true
+        env:
+          SNAPSHOTS: ${{ inputs.snapshots }}
+        run: bash -eo pipefail -c "$SNAPSHOTS" 2>&1 | tee -a "$RUNNER_TEMP/codegen/codegen.log"
 
       - if: ${{ !cancelled() && inputs.toolchain == 'swift' && steps.swift-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
