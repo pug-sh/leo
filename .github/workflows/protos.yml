@@ -66,6 +66,7 @@ jobs:
       branch: ${{ matrix.branch }}
       toolchain: ${{ matrix.toolchain }}
       target: ${{ matrix.target }}
+      buf: ${{ matrix.buf }}
       bun: ${{ matrix.bun }}
       node: ${{ matrix.node }}
       protoc: ${{ matrix.protoc }}

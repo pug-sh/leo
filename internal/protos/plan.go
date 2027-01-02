@@ -38,6 +38,7 @@ type Target struct {
 	Branch    string `json:"branch"`
 	Toolchain string `json:"toolchain"`
 	Target    string `json:"target"`
+	Buf       string `json:"buf"`
 	Bun       string `json:"bun"`
 	Node      string `json:"node"`
 	Protoc    string `json:"protoc"`
@@ -237,7 +238,7 @@ func (p *Planner) check(ctx context.Context, r gh.Repo, bsr BSRCommit) (Target, 
 	}
 	toolchain := DetectToolchain(root)
 	if toolchain == "" {
-		return Target{}, 0, "", errors.New("no toolchain for its codegen: sync.yml sets up bun, go, ruby, flutter, gradle and swift SDKs")
+		return Target{}, 0, "", errors.New("no toolchain for its codegen: sync.yml sets up bun, go, ruby, rust, flutter, gradle and swift SDKs")
 	}
 	exported := filepath.Join(dir, "export")
 	if err := p.export(ctx, bsr.Commit, mk.Paths, exported); err != nil {
@@ -259,6 +260,7 @@ func (p *Planner) check(ctx context.Context, r gh.Repo, bsr BSRCommit) (Target, 
 		Branch:    r.DefaultBranch,
 		Toolchain: toolchain,
 		Target:    mk.Target,
+		Buf:       codegen.Buf,
 		Bun:       codegen.Bun,
 		Node:      codegen.Node,
 		Protoc:    codegen.Protoc,
@@ -293,6 +295,7 @@ func DetectToolchain(root []string) string {
 		{"go.mod", "go"},
 		{"Gemfile", "ruby"},
 		{"bun.lock", "bun"},
+		{"Cargo.toml", "rust"},
 	} {
 		if slices.Contains(root, tc.file) {
 			return tc.toolchain

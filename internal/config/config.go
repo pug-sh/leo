@@ -63,8 +63,9 @@ type DocsPin struct {
 const Placeholder = "{version}"
 
 type Codegen struct {
-	// Bun, Node and Protoc are toolchain versions, where the SDK's CI differs from sync.yml's
+	// Buf, Bun, Node and Protoc are toolchain versions, where the SDK's CI differs from sync.yml's
 	// defaults.
+	Buf    string `yaml:"buf"`
 	Bun    string `yaml:"bun"`
 	Node   string `yaml:"node"`
 	Protoc string `yaml:"protoc"`
