@@ -15,6 +15,9 @@ on:
       target:
         type: string
         required: true
+      buf:
+        type: string
+        default: ""
       bun:
         type: string
         default: ""
@@ -52,8 +55,9 @@ jobs:
   #
   # Each toolchain's setup copies its SDKs' codegen CI jobs: sdk-node's and sdk-crawlers' check
   # (bun), sdk-browser's build (bun, with leo.yaml's versions), sdk-go's check (go), sdk-ruby's
-  # check (ruby), sdk-flutter's format-and-codegen (flutter), sdk-android's check (gradle) and
-  # sdk-ios's linux (swift). When an SDK changes its codegen toolchain in CI, change it here too.
+  # check (ruby), sdk-rust's check (rust, with leo.yaml's buf), sdk-flutter's format-and-codegen
+  # (flutter), sdk-android's check (gradle) and sdk-ios's linux (swift). When an SDK changes its
+  # codegen toolchain in CI, change it here too.
   codegen:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -75,7 +79,7 @@ jobs:
         uses: bufbuild/buf-action@v1.7.0
         with:
           setup_only: true
-          version: 1.73.0
+          version: ${{ inputs.buf || '1.73.0' }}
           github_token: ${{ github.token }}
 
       - if: inputs.toolchain == 'bun'
@@ -101,6 +105,10 @@ jobs:
         with:
           ruby-version: "3.4"
           bundler-cache: true
+
+      # make protos compiles the codegen plugins at the versions the Makefile pins.
+      - if: inputs.toolchain == 'rust'
+        uses: dtolnay/rust-toolchain@stable
 
       - if: inputs.toolchain == 'flutter'
         uses: subosito/flutter-action@v2

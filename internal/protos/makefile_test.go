@@ -23,6 +23,7 @@ func TestParseMakefile(t *testing.T) {
 		{"sdk-crawlers", "c78730668928485697067836bcbc4a1b", []string{"common/crawlers/v1", "sdk/events/v1"}, "codegen"},
 		{"sdk-go", "8b5d0680b10c4693b4d9d15d3dbfc663", serverPaths, "protos"},
 		{"sdk-ruby", "35d2a94a2a654a45a773e9184e3f6324", serverPaths, "protos"},
+		{"sdk-rust", "b068da4ffcca4647a251a8a4cf95d903", serverPaths, "protos"},
 		{"sdk-flutter", "4f07eb37ba8443a398ec5f1f6403827e", sdkPaths, "protos"},
 		{"sdk-android", "8b5d0680b10c4693b4d9d15d3dbfc663", mobilePaths, "protos"},
 		{"sdk-ios", "8b5d0680b10c4693b4d9d15d3dbfc663", mobilePaths, "protos"},

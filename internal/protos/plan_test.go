@@ -29,7 +29,8 @@ func TestDetectToolchain(t *testing.T) {
 		{[]string{"Makefile", "go.mod", "go.sum"}, "go"},
 		{[]string{"Makefile", "Gemfile", "pug-sh.gemspec"}, "ruby"},
 		{[]string{"Makefile", "bun.lock", "package.json"}, "bun"},
-		{[]string{"Makefile", "Cargo.toml"}, ""},
+		{[]string{"Makefile", "Cargo.toml", "Cargo.lock"}, "rust"},
+		{[]string{"Makefile", "composer.json"}, ""},
 	}
 	for _, tt := range tests {
 		if got := DetectToolchain(tt.root); got != tt.want {
@@ -125,7 +126,7 @@ func TestPlan(t *testing.T) {
 
 	c, out := s.Client(true)
 	cfg := &config.Config{Repos: map[string]config.Repo{
-		"sdk-a": {Codegen: config.Codegen{Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}},
+		"sdk-a": {Codegen: config.Codegen{Buf: "1.75.0", Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}},
 		"sdk-d": {SkipProtos: true},
 	}}
 	p := NewPlanner(c, cfg, "buf")
@@ -148,7 +149,7 @@ func TestPlan(t *testing.T) {
 	if got != bsr {
 		t.Errorf("BSR commit = %+v", got)
 	}
-	want := []Target{{Repo: "sdk-a", Branch: "main", Toolchain: "bun", Target: "protos", Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}}
+	want := []Target{{Repo: "sdk-a", Branch: "main", Toolchain: "bun", Target: "protos", Buf: "1.75.0", Bun: "1.4.4", Node: "24", Snapshots: "make api-dump"}}
 	if !slices.Equal(targets, want) {
 		t.Errorf("targets = %+v, want %+v", targets, want)
 	}

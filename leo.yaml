@@ -5,10 +5,10 @@
 # confined to devDependencies. A pattern ending in / matches a directory, one with a / in it matches
 # the whole path, and any other matches a file name anywhere; * and ? work as in Go's path.Match.
 #
-# codegen: for a proto sync's codegen job. bun, node and protoc are toolchain versions, where the
-# SDK's CI job differs from sync.yml's defaults. snapshots is the command that rewrites the files the
-# SDK's CI checks the generated code against, such as its API dump or its event catalog, for an SDK
-# whose codegen target leaves them alone.
+# codegen: for a proto sync's codegen job. buf, bun, node and protoc are toolchain versions, where
+# the SDK's CI job differs from sync.yml's defaults. snapshots is the command that rewrites the files
+# the SDK's CI checks the generated code against, such as its API dump or its event catalog, for an
+# SDK whose codegen target leaves them alone.
 #
 # skip_protos: leaves the SDK out of proto syncs, for while a branch of its own carries one, or for
 # an SDK whose pin follows another SDK's rather than pug's main.
@@ -138,6 +138,10 @@ repos:
     install: cargo add pug-sdk@{version}
     registry: crates:pug-sdk
     before_protocol: [sdk.events.v1, sdk.profiles.v1, shared.activity.v1, shared.insights.v1, shared.profiles.v1]
+    codegen:
+      # As sdk-rust's check job: buf 1.73 can't apply buf.gen.yaml's exclude_paths to protos with an
+      # import option.
+      buf: 1.75.0
     unshipped:
       # Cargo.toml's include ships only src/, Cargo.toml, README.md and LICENSE.
       - xtask/
